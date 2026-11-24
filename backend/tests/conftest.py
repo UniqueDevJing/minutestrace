@@ -5,7 +5,11 @@ from pathlib import Path
 TEST_ROOT = Path(__file__).resolve().parent / ".runtime"
 TEST_ROOT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-os.environ["MINUTESTRACE_DATABASE_URL"] = f"sqlite:///{(TEST_ROOT / 'test.db').as_posix()}"
+isolated_mysql = os.environ.get('RUN_ISOLATED_MYSQL_TEST') == 'true'
+os.environ["MINUTESTRACE_DATABASE_URL"] = (
+    'mysql+pymysql://root@127.0.0.1:13316/minutes_audit' if isolated_mysql
+    else f"sqlite:///{(TEST_ROOT / 'test.db').as_posix()}"
+)
 os.environ["MINUTESTRACE_STORAGE_DIR"] = str(TEST_ROOT / "uploads")
 os.environ["MINUTESTRACE_JWT_SECRET"] = "test-secret-with-enough-entropy"
 os.environ["MINUTESTRACE_LLM_API_KEY"] = ""

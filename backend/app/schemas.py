@@ -1,6 +1,14 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class ActionItemUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    owner_name: str = Field(min_length=1, max_length=80)
+    due_text: str = Field(min_length=1, max_length=80)
+    status: Literal['open', 'in_progress', 'done']
 
 
 class LoginRequest(BaseModel):

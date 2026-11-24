@@ -45,6 +45,7 @@ from .models import (
     User,
 )
 from .schemas import (
+    ActionItemUpdate,
     AiModelConfigUpdate,
     DepartmentCreate,
     EmployeeCreate,
@@ -650,6 +651,30 @@ def queue_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = D
     return job_dict(job)
 
 
+@app.get("/meetings/{meeting_id}/action-items")
+def list_action_items(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    authorize_meeting(db, meeting_id, user)
+    items = db.scalars(select(ActionItem).where(ActionItem.meeting_id == meeting_id).order_by(ActionItem.id))
+    return {"items": [{"id": item.id, "title": item.title, "owner_name": item.owner_name,
+                       "due_text": item.due_text, "status": item.status,
+                       "minutes_version_id": item.minutes_version_id} for item in items]}
+
+
+@app.patch("/meetings/{meeting_id}/action-items/{item_id}")
+def update_action_item(meeting_id: int, item_id: int, payload: ActionItemUpdate,
+                       db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    authorize_meeting(db, meeting_id, user)
+    item = db.scalar(select(ActionItem).where(ActionItem.id == item_id, ActionItem.meeting_id == meeting_id))
+    if not item:
+        raise HTTPException(status_code=404, detail="行动项不存在")
+    for field, value in payload.model_dump().items():
+        if isinstance(value, str) and not value.strip():
+            raise HTTPException(status_code=422, detail="负责人和截止时间不能为空")
+        setattr(item, field, value.strip() if isinstance(value, str) else value)
+    db.commit()
+    return {"id": item.id, "status": item.status}
+
+
 @app.get("/meetings/{meeting_id}/minutes")
 def get_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     authorize_meeting(db, meeting_id, user)
@@ -851,6 +876,9 @@ def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern=
     version = db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting_id).order_by(MinutesVersion.version.desc()).limit(1))
     if not version:
         raise HTTPException(status_code=422, detail="还没有可导出的纪要")
+    # 最新版本必须完成审批，避免导出未确认内容或静默回退到过时结论。
+    if version.status != "approved":
+        raise HTTPException(status_code=409, detail="最新纪要尚未审批，暂不能正式导出")
     sections = export_content(json_loads(version.content_json, {}))
     safe_title = "".join(char for char in meeting.title if char not in '\\/:*?\"<>|')[:60] or "会议纪要"
     encoded_title = quote(f"{safe_title}-V{version.version}")

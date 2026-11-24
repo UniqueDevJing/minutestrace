@@ -3,13 +3,16 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { UploadCloud, FileAudio, ArrowRight, WandSparkles, FileText, RefreshCw } from '@lucide/vue'
 import { api } from '../api'
+import ActionItems from '../components/ActionItems.vue'
 
 const route=useRoute(); const router=useRouter(); const id=Number(route.params.id)
 const data=ref<any>(null); const busy=ref(''); const error=ref(''); const fileInput=ref<HTMLInputElement>()
 let refreshTimer:number|undefined
+let disposed = false
 async function load(){try{data.value=await api(`/meetings/${id}`)}catch(e:any){error.value=e.message}}
 function scheduleRefresh(){
   window.clearTimeout(refreshTimer)
+  if(disposed) return
   if(data.value?.active_job && ['queued','running'].includes(data.value.active_job.status)){
     refreshTimer=window.setTimeout(async()=>{await load();scheduleRefresh()},2500)
   }
@@ -20,7 +23,7 @@ async function generate(){busy.value='minutes';error.value='';try{await api(`/me
 const size=(n:number)=>n>1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.ceil(n/1024)} KB`
 const jobStatus=(v:string)=>({queued:'队列中',running:'处理中',succeeded:'已完成',failed:'失败'} as any)[v]||v
 onMounted(async()=>{await load();scheduleRefresh()})
-onUnmounted(()=>window.clearTimeout(refreshTimer))
+onUnmounted(()=>{disposed=true;window.clearTimeout(refreshTimer)})
 </script>
 
 <template>
@@ -34,5 +37,6 @@ onUnmounted(()=>window.clearTimeout(refreshTimer))
       <article class="card"><header class="card-header"><div><div class="kicker">Pipeline</div><h2>处理状态</h2></div><RefreshCw :size="21" @click="load" style="cursor:pointer"/></header><div v-if="data.active_job" class="notice" style="margin-bottom:16px">{{jobStatus(data.active_job.status)}} · {{data.active_job.progress}}%<br><span v-if="data.active_job.error">{{data.active_job.error}}</span></div><div class="grid two"><div class="card paper stat-card" style="min-height:140px"><span class="eyebrow">转写片段</span><strong>{{data.segment_count}}</strong></div><div class="card paper stat-card" style="min-height:140px"><span class="eyebrow">纪要版本</span><strong>{{data.minutes_version?`V${data.minutes_version}`:'—'}}</strong></div></div><div style="display:grid;gap:9px;margin-top:16px"><button class="button" :disabled="!!busy||!data.assets.length" @click="transcribe()"><WandSparkles :size="17"/>提交转写任务</button><button class="button primary" :disabled="!!busy||!data.segment_count" @click="generate"><FileText :size="17"/>{{busy==='minutes'?'已提交':'生成证据化纪要'}}</button></div></article>
     </section>
     <section class="card dark" style="margin-top:16px"><div class="grid three"><div><div class="kicker" style="color:#9fc9cb">Participants</div><h3>{{data.participants.join(' · ')||'待补充参会人'}}</h3></div><div><div class="kicker" style="color:#9fc9cb">Start</div><h3>{{new Date(data.starts_at).toLocaleString('zh-CN')}}</h3></div><div><div class="kicker" style="color:#9fc9cb">Control</div><h3>Agent 修订需人工批准</h3></div></div></section>
+    <ActionItems :meeting-id="id" />
   </div>
 </template>

@@ -50,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           tar --exclude='.git' --exclude='frontend/node_modules' --exclude='frontend/dist' \
+            --exclude='backend/tests' \
             --exclude='frontend/test-results' --exclude='frontend/playwright-report' \
             -czf minutestrace-source.tgz backend deploy openapi.yaml README.md
           tar -czf minutestrace-web.tgz -C frontend/dist .

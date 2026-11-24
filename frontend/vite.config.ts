@@ -7,7 +7,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/minutestrace/api': {
-        target: 'http://127.0.0.1:8000',
+        target: process.env.MINUTESTRACE_API_TARGET || 'http://127.0.0.1:8000',
         rewrite: path => path.replace(/^\/minutestrace\/api/, ''),
       },
     },

@@ -6,6 +6,7 @@ __pycache__/
 *.tsbuildinfo
 backend/data/
 backend/tests/.runtime/
+backend/tests/.browser-runtime/
 backend/.coverage
 frontend/node_modules/
 frontend/dist/

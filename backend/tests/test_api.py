@@ -69,11 +69,29 @@ def test_end_to_end_text_meeting(client: TestClient, auth: dict[str, str]):
     versions = client.get(f"/meetings/{meeting_id}/minutes", headers=auth).json()["versions"]
     assert versions[0]["version"] == 2
     assert versions[0]["status"] == "approved"
+    actions = client.get(f"/meetings/{meeting_id}/action-items", headers=auth).json()['items']
+    assert actions
+    action_id = actions[0]['id']
+    changed = client.patch(f"/meetings/{meeting_id}/action-items/{action_id}", headers=auth,
+                           json={'owner_name':'周岚','due_text':'本周五','status':'done'})
+    assert changed.status_code == 200
+    assert client.get(f"/meetings/{meeting_id}/action-items", headers=auth).json()['items'][0]['status'] == 'done'
+    assert client.patch(f"/meetings/{meeting_id}/action-items/{action_id}", headers=auth,
+                        json={'owner_name':'周岚','due_text':'本周五','status':'invalid'}).status_code == 422
 
     docx = client.get(f"/meetings/{meeting_id}/export?format=docx", headers=auth)
     pdf = client.get(f"/meetings/{meeting_id}/export?format=pdf", headers=auth)
     assert docx.status_code == 200 and docx.content.startswith(b"PK")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+    # 新草稿出现后不能静默下载旧的已批准版本。
+    with SessionLocal() as db:
+        approved_version=db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id==meeting_id).order_by(MinutesVersion.version.desc()))
+        db.add(MinutesVersion(meeting_id=meeting_id,version=3,status='draft',
+                              content_json=approved_version.content_json,created_by=approved_version.created_by))
+        db.commit()
+    for fmt in ('docx','pdf'):
+        assert client.get(f'/meetings/{meeting_id}/export?format={fmt}', headers=auth).status_code == 409
 
 
 def test_review_can_resume_before_worker_runs(client: TestClient, auth: dict[str, str]):

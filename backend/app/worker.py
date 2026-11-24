@@ -77,6 +77,11 @@ def parse_text_transcript(path: Path) -> list[dict[str, Any]]:
         if not matched:
             continue
         hours_or_minutes, minutes_or_seconds, seconds, speaker, text = matched.groups()
+        # 分秒超出范围不能被归一化为看似有效的证据时间。
+        if minutes_or_seconds is not None and int(minutes_or_seconds) >= 60:
+            continue
+        if seconds is not None and int(seconds) >= 60:
+            continue
         # A plain line can be a title, header, or unrelated note. It is not
         # transcript evidence unless it has a timestamp or an explicit speaker
         # delimiter. Keep this fail-closed so downstream minutes never cite
@@ -412,7 +417,7 @@ def review_job(db: Session, job: Job) -> None:
 def process(job_id: int) -> None:
     with SessionLocal() as db:
         job = db.get(Job, job_id)
-        if not job:
+        if not job or job.status in TERMINAL_JOBS:
             return
         job.attempt += 1
         job.status = "running"
@@ -432,6 +437,9 @@ def process(job_id: int) -> None:
                 job.status = "succeeded"
             job.progress = 100
         except Exception as exc:
+            # 清除失败步骤尚未提交的数据，并恢复可用事务后再记录重试状态。
+            db.rollback()
+            job = db.get(Job, job_id)
             should_retry = job.attempt < get_settings().job_max_attempts
             job.status = "queued" if should_retry else "failed"
             job.error = str(exc)[:2000]
@@ -469,7 +477,11 @@ def recover_stale_jobs(db: Session) -> None:
         .values(status="failed", error="任务超过最大重试次数")
     )
     if stale_run_ids:
-        db.execute(update(AgentRun).where(AgentRun.id.in_(stale_run_ids), AgentRun.status == "running").values(status="queued"))
+        # 审校状态必须跟随任务恢复结果，耗尽重试不能继续显示排队。
+        for run_id in stale_run_ids:
+            job = db.scalar(select(Job).where(Job.run_id == run_id).order_by(Job.id.desc()))
+            if job:
+                db.execute(update(AgentRun).where(AgentRun.id == run_id, AgentRun.status == "running").values(status=job.status))
     db.commit()
 
 
