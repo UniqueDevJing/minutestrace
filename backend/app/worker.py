@@ -183,7 +183,11 @@ def split_audio_assets(db: Session, asset: MeetingAsset) -> list[tuple[MeetingAs
     chunks: list[tuple[MeetingAsset, int]] = []
     for index, chunk_path in enumerate(files):
         sha256 = _file_sha256(chunk_path)
-        chunk = db.scalar(select(MeetingAsset).where(MeetingAsset.sha256 == sha256, MeetingAsset.kind == "audio_chunk"))
+        chunk = db.scalar(select(MeetingAsset).where(
+            MeetingAsset.meeting_id == asset.meeting_id,
+            MeetingAsset.sha256 == sha256,
+            MeetingAsset.kind == "audio_chunk",
+        ))
         if not chunk:
             chunk = MeetingAsset(
                 meeting_id=asset.meeting_id,

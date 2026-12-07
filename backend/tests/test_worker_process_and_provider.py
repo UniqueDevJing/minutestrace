@@ -11,6 +11,40 @@ from app.ai import QwenClient
 from app.config import get_settings
 
 
+def test_identical_audio_chunks_keep_meeting_ownership(client, tmp_path, monkeypatch):
+    from app import worker
+    from app.models import Meeting, MeetingAsset
+
+    meetings = []
+    with SessionLocal() as db:
+        for index in range(2):
+            meeting = Meeting(title=f'分片归属 {index}', owner_id=1, starts_at=datetime.now(timezone.utc))
+            db.add(meeting)
+            db.flush()
+            source = tmp_path / f'source-{index}.wav'
+            source.write_bytes(bytes([index]))
+            asset = MeetingAsset(meeting_id=meeting.id, file_name=source.name, media_type='audio/wav',
+                                 size_bytes=1, sha256=f'source-{index}', storage_path=str(source), kind='audio')
+            db.add(asset)
+            db.flush()
+            meetings.append((meeting.id, asset.id))
+        db.commit()
+
+    monkeypatch.setattr(worker, '_probe_duration_ms', lambda _: 2400000)
+
+    def make_chunks(command, **_):
+        directory = Path(command[-1]).parent
+        directory.mkdir(parents=True, exist_ok=True)
+        for index in range(2):
+            (directory / f'part-{index:03d}.wav').write_bytes(f'same-{index}'.encode())
+
+    monkeypatch.setattr(worker.subprocess, 'run', make_chunks)
+    with SessionLocal() as db:
+        for meeting_id, asset_id in meetings:
+            chunks = worker.split_audio_assets(db, db.get(MeetingAsset, asset_id))
+            assert [chunk.meeting_id for chunk, _ in chunks] == [meeting_id, meeting_id]
+
+
 def test_failed_worker_rolls_back_partial_writes_and_exhausts_retries(client, auth, monkeypatch):
     from app import worker
     from app.models import Meeting, Job
