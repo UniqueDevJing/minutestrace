@@ -89,6 +89,19 @@ class MinutesContent(BaseModel):
     risks: list[EvidenceItem]
 
 
+class ReviewIssue(BaseModel):
+    field: str = Field(min_length=1, max_length=80)
+    index: int = Field(ge=0)
+    severity: Literal['low', 'medium', 'high']
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class ReviewIssues(BaseModel):
+    """Strict provider contract; malformed review output must fail closed."""
+
+    issues: list[ReviewIssue]
+
+
 class SpeakerSuggestion(BaseModel):
     speaker_label: str = Field(min_length=1, max_length=40)
     suggested_name: str = Field(min_length=1, max_length=80)

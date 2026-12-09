@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 
 import jwt
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.agent_graph import rule_issues, safe_revision
 from app.config import get_settings
 from app.database import SessionLocal
-from app.models import Job, User
+from app.models import AgentRun, Job, User
 from app.worker import process, sign_asset
 
 
@@ -169,6 +170,22 @@ def test_review_state_machine_fails_closed_and_is_single_decision(client: TestCl
     assert any(item["status"] == "approved" for item in versions)
 
 
+def test_approval_rechecks_candidate_evidence_at_commit_boundary(client: TestClient, auth: dict[str, str]):
+    meeting_id, run_id = prepare_review(client, auth, process_review=False)
+    with SessionLocal() as db:
+        run = db.get(AgentRun, run_id)
+        run.status = "waiting_human"
+        run.revised_json = json.dumps({
+            "summary": "候选摘要",
+            "topics": [{"title": "议题", "summary": "", "evidence_segment_ids": [999999]}],
+            "decisions": [], "action_items": [], "open_questions": [], "risks": [],
+        }, ensure_ascii=False)
+        db.commit()
+    response = client.post(f"/review-runs/{run_id}/approve", headers=auth, json={"reason": "尝试批准伪造证据"})
+    assert response.status_code == 409
+    assert "高风险问题" in response.json()["detail"]
+
+
 def test_invalid_and_disabled_tokens_are_rejected(client: TestClient, auth: dict[str, str]):
     assert client.get("/auth/me", headers={"Authorization": "Bearer malformed"}).status_code == 401
     expired = jwt.encode(
@@ -236,6 +253,39 @@ def test_agent_evidence_rules_clear_untrusted_references():
     assert revised["decisions"][0]["evidence_segment_ids"] == []
     assert revised["action_items"][0]["owner"] == "待确认"
     assert revised["action_items"][0]["due"] == "待确认"
+
+
+def test_agent_evidence_rules_reject_mixed_valid_and_unknown_references():
+    minutes = {
+        "summary": "有摘要",
+        "topics": [{"title": "议题", "evidence_segment_ids": [7]}],
+        "decisions": [{"text": "结论", "evidence_segment_ids": [7, 999]}],
+        "action_items": [],
+        "open_questions": [],
+        "risks": [],
+    }
+
+    issues = rule_issues(minutes, {7})
+
+    assert any(
+        issue["field"] == "decisions" and issue["message"] == "包含不存在的转写证据引用"
+        for issue in issues
+    )
+
+
+def test_agent_evidence_rules_validate_topic_references():
+    minutes = {
+        "summary": "有摘要",
+        "topics": [{"title": "议题", "evidence_segment_ids": [999]}],
+        "decisions": [],
+        "action_items": [],
+        "open_questions": [],
+        "risks": [],
+    }
+
+    issues = rule_issues(minutes, {7})
+
+    assert any(issue["field"] == "topics" and issue["severity"] == "high" for issue in issues)
 
 
 def test_worker_parser_handles_chinese_colons_and_ignores_unparseable_lines(tmp_path: Path):

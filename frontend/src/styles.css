@@ -68,6 +68,7 @@ p { color: var(--muted); line-height: 1.65; }
 .status { display: inline-flex; align-items: center; gap: 7px; width: fit-content; padding: 5px 9px; background: rgba(15, 82, 87, .09); color: var(--teal); border-radius: 999px; font-size: 10px; text-transform: uppercase; }
 .status::before { content: ''; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
 .status.warning { color: #8a5f08; background: rgba(240, 203, 113, .24); }
+.status.success { color: #24734b; background: rgba(92, 183, 122, .16); }
 .status.failed { color: var(--red); background: rgba(168, 66, 54, .1); }
 .status.neutral { color: var(--muted); background: rgba(80, 97, 107, .1); }
 .tag { padding: 5px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 10px; color: var(--muted); }

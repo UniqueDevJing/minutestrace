@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .models import AiCallLog, AiModelConfig, PromptTemplate
-from .schemas import MinutesContent, SpeakerSuggestions
+from .schemas import MinutesContent, ReviewIssues, SpeakerSuggestions
 
 
 class QwenClient:
@@ -17,6 +17,11 @@ class QwenClient:
         self.db = db
         self.meeting_id = meeting_id
         self.settings = get_settings()
+        # Every model operation exposes an explicit outcome.  Callers must not
+        # infer "success" from an empty list because a provider outage and a
+        # valid empty result are different product states.
+        self.last_call_status = "not_started"
+        self.last_call_error = ""
 
     @property
     def enabled(self) -> bool:
@@ -47,16 +52,23 @@ class QwenClient:
         user: str,
         response_schema: type[BaseModel] | None = None,
     ) -> dict[str, Any] | None:
-        if not self.enabled:
-            return None
+        self.last_call_status = "unavailable"
+        self.last_call_error = ""
         started = time.perf_counter()
         success = False
         error = ""
         prompt_tokens = completion_tokens = 0
-        model, base_url = self.model_settings(purpose)
-        if not model or not base_url:
-            return None
+        model = ""
         try:
+            if not self.enabled:
+                self.last_call_error = "未配置模型 API 密钥"
+                error = self.last_call_error
+                return None
+            model, base_url = self.model_settings(purpose)
+            if not model or not base_url:
+                self.last_call_error = "模型配置不可用"
+                error = self.last_call_error
+                return None
             response_format: dict[str, Any] = {"type": "json_object"}
             if response_schema is not None:
                 response_format = {
@@ -90,9 +102,12 @@ class QwenClient:
             if response_schema is not None:
                 result = response_schema.model_validate(result).model_dump(mode="json")
             success = True
+            self.last_call_status = "success"
             return result
         except Exception as exc:  # provider failures are logged and deterministic fallback continues
             error = str(exc)[:500]
+            self.last_call_status = "failed"
+            self.last_call_error = error
             return None
         finally:
             self.db.add(
@@ -132,6 +147,7 @@ class QwenClient:
             "minutes_review",
             self.prompt("minutes_review", "对照转写审查纪要。分别检查完整性、可落实性和无来源事实。只输出 {issues:[{field,index,severity,message}]} JSON。"),
             json.dumps({"minutes": minutes, "transcript": transcript}, ensure_ascii=False),
+            response_schema=ReviewIssues,
         )
         return (result or {}).get("issues", []) if isinstance(result, dict) else []
 

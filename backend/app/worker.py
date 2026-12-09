@@ -334,6 +334,36 @@ def fallback_minutes(segments: list[TranscriptSegment]) -> dict[str, Any]:
     }
 
 
+def _sanitize_minutes_evidence(content: dict[str, Any], valid_ids: set[int]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Keep only evidence belonging to this meeting, while preserving an audit trail.
+
+    Silently dropping an invalid reference made a provider response look valid to
+    reviewers.  The normalized document remains safe to render, and ``invalid``
+    is persisted in metadata so the review agent can fail closed with a human-
+    visible finding.
+    """
+    invalid: list[dict[str, Any]] = []
+    for field in ("topics", "decisions", "action_items", "open_questions", "risks"):
+        for index, item in enumerate(content.get(field) or []):
+            raw_ids = item.get("evidence_segment_ids", [])
+            kept: list[int] = []
+            rejected: list[Any] = []
+            for value in raw_ids:
+                try:
+                    segment_id = int(value)
+                except (TypeError, ValueError):
+                    rejected.append(value)
+                    continue
+                if segment_id in valid_ids:
+                    kept.append(segment_id)
+                else:
+                    rejected.append(value)
+            item["evidence_segment_ids"] = kept
+            if rejected:
+                invalid.append({"field": field, "index": index, "segment_ids": rejected})
+    return content, invalid
+
+
 def minutes_job(db: Session, job: Job) -> None:
     meeting = db.get(Meeting, job.meeting_id)
     segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == job.meeting_id).order_by(TranscriptSegment.ordinal)))
@@ -343,12 +373,22 @@ def minutes_job(db: Session, job: Job) -> None:
         {"id": item.id, "start_ms": item.start_ms, "end_ms": item.end_ms, "speaker": item.speaker_name or item.speaker_label, "text": item.text}
         for item in segments
     ]
-    content = QwenClient(db, meeting.id).generate_minutes(transcript, meeting.title) or fallback_minutes(segments)
-    content = MinutesContent.model_validate(content).model_dump(mode="json")
+    client = QwenClient(db, meeting.id)
+    generated = client.generate_minutes(transcript, meeting.title)
+    generation_source = "model" if generated is not None else "rules_fallback"
+    content = MinutesContent.model_validate(generated or fallback_minutes(segments)).model_dump(mode="json")
     valid_ids = {item.id for item in segments}
-    for field in ("topics", "decisions", "action_items", "open_questions", "risks"):
-        for item in content.get(field) or []:
-            item["evidence_segment_ids"] = [int(value) for value in item.get("evidence_segment_ids", []) if int(value) in valid_ids]
+    content, invalid_evidence = _sanitize_minutes_evidence(content, valid_ids)
+    content["_meta"] = {
+        "generation_source": generation_source,
+        "provider_status": client.last_call_status,
+        "provider_error": client.last_call_error[:240] if client.last_call_error else "",
+        "invalid_evidence_references": invalid_evidence,
+    }
+    # Keep version numbers monotonic when more than one worker generates a
+    # document for the same meeting at the same time (MySQL row lock; SQLite
+    # remains deterministic for local development).
+    db.execute(select(Meeting.id).where(Meeting.id == meeting.id).with_for_update()).scalar_one()
     next_version = (db.scalar(select(func.max(MinutesVersion.version)).where(MinutesVersion.meeting_id == meeting.id)) or 0) + 1
     version = MinutesVersion(
         meeting_id=meeting.id,
@@ -361,7 +401,12 @@ def minutes_job(db: Session, job: Job) -> None:
     db.add(version)
     db.flush()
     job.progress = 100
-    job.result_json = json_dumps({"minutes_version_id": version.id})
+    job.result_json = json_dumps({
+        "minutes_version_id": version.id,
+        "generation_source": generation_source,
+        "provider_status": client.last_call_status,
+        "invalid_evidence_references": len(invalid_evidence),
+    })
 
 
 def review_job(db: Session, job: Job) -> None:

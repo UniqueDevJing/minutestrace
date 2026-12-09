@@ -51,6 +51,9 @@ def test_end_to_end_text_meeting(client: TestClient, auth: dict[str, str]):
     minutes = client.get(f"/meetings/{meeting_id}/minutes", headers=auth).json()["current"]
     assert minutes["version"] == 1
     assert minutes["content"]["decisions"][0]["evidence_segment_ids"]
+    assert minutes["content"]["_meta"]["generation_source"] == "rules_fallback"
+    assert minutes["content"]["_meta"]["provider_status"] == "unavailable"
+    assert minutes["evidence"]
 
     review = client.post(f"/meetings/{meeting_id}/review-runs", headers=auth)
     assert review.status_code == 202
@@ -62,6 +65,7 @@ def test_end_to_end_text_meeting(client: TestClient, auth: dict[str, str]):
     completed = client.get(f"/review-runs/{run_id}", headers=auth).json()
     assert completed["status"] == "waiting_human"
     assert completed["steps"]
+    assert any(issue["field"] == "_model_review" for issue in completed["issues"])
 
     approved = client.post(f"/review-runs/{run_id}/approve", headers=auth, json={"reason": "测试批准"})
     assert approved.status_code == 200

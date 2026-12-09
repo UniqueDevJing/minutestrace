@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .ai import QwenClient
+from .agent_graph import rule_issues
 from .database import SessionLocal, get_db, init_db
 from .models import (
     ActionItem,
@@ -182,12 +183,34 @@ def segment_dict(segment: TranscriptSegment) -> dict[str, Any]:
 
 
 def version_dict(db: Session, version: MinutesVersion) -> dict[str, Any]:
+    content = json_loads(version.content_json, {})
+    evidence_ids: set[int] = set()
+    for field in ("topics", "decisions", "action_items", "open_questions", "risks"):
+        for item in content.get(field) or []:
+            for value in item.get("evidence_segment_ids", []) or []:
+                try:
+                    evidence_ids.add(int(value))
+                except (TypeError, ValueError):
+                    continue
+    evidence_segments = []
+    if evidence_ids:
+        evidence_segments = [
+            segment_dict(item)
+            for item in db.scalars(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.meeting_id == version.meeting_id, TranscriptSegment.id.in_(evidence_ids))
+                .order_by(TranscriptSegment.ordinal)
+            )
+        ]
     return {
         "id": version.id,
         "version": version.version,
         "status": version.status,
         "source_digest": version.source_digest,
-        "content": json_loads(version.content_json, {}),
+        "content": content,
+        # The reader can render evidence immediately without a second request;
+        # authorization is inherited from the already-authorized meeting.
+        "evidence": evidence_segments,
         "action_items": [
             {
                 "id": item.id,
@@ -657,7 +680,8 @@ def list_action_items(meeting_id: int, db: Session = Depends(get_db), user: User
     items = db.scalars(select(ActionItem).where(ActionItem.meeting_id == meeting_id).order_by(ActionItem.id))
     return {"items": [{"id": item.id, "title": item.title, "owner_name": item.owner_name,
                        "due_text": item.due_text, "status": item.status,
-                       "minutes_version_id": item.minutes_version_id} for item in items]}
+                       "minutes_version_id": item.minutes_version_id,
+                       "evidence_segment_ids": json_loads(item.evidence_json, [])} for item in items]}
 
 
 @app.patch("/meetings/{meeting_id}/action-items/{item_id}")
@@ -827,6 +851,16 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
         db.refresh(run)
         source = db.get(MinutesVersion, run.minutes_version_id)
         content = json_loads(run.revised_json, {}) or json_loads(source.content_json, {})
+        # Approval is the last trust boundary.  Re-check candidate evidence at
+        # commit time instead of relying on the earlier Agent graph snapshot.
+        segment_ids = set(db.scalars(select(TranscriptSegment.id).where(TranscriptSegment.meeting_id == run.meeting_id)))
+        blocking_issues = [issue for issue in rule_issues(content, segment_ids) if issue.get("severity") == "high"]
+        if blocking_issues:
+            raise HTTPException(status_code=409, detail="候选修订仍含高风险问题，请先修订并重新确认")
+        # Serialize version allocation per meeting on databases that support row
+        # locks.  Without this, two independent review runs can both choose the
+        # same next version under concurrent approval.
+        db.execute(select(Meeting.id).where(Meeting.id == run.meeting_id).with_for_update()).scalar_one()
         next_version = (db.scalar(select(func.max(MinutesVersion.version)).where(MinutesVersion.meeting_id == run.meeting_id)) or 0) + 1
         approved = MinutesVersion(
             meeting_id=run.meeting_id,

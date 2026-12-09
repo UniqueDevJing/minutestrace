@@ -124,3 +124,21 @@ def test_provider_outage_is_logged_and_returns_fallback(client, monkeypatch, fai
         log=db.scalar(select(AiCallLog).order_by(AiCallLog.id.desc()))
         assert log is not None and log.success is False and log.error
         assert len(calls) == 1  # 重试由有上限的任务层负责，不在供应商调用内无限重试。
+
+
+def test_malformed_review_payload_is_not_treated_as_empty_success(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), 'llm_api_key', 'local-test-placeholder')
+    request = httpx.Request('POST', 'http://localhost/test')
+    monkeypatch.setattr(
+        httpx,
+        'post',
+        lambda *args, **kwargs: httpx.Response(
+            200,
+            request=request,
+            json={'choices': [{'message': {'content': '{"wrong": []}'}}]},
+        ),
+    )
+    with SessionLocal() as db:
+        client_instance = QwenClient(db)
+        assert client_instance.review_minutes({}, []) == []
+        assert client_instance.last_call_status == 'failed'
