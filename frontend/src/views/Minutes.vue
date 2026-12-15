@@ -46,6 +46,7 @@ async function exportFile(format: 'docx' | 'pdf') {
 }
 
 const sections = (content: any) => [
+  { title: '议题', key: 'topics' },
   { title: '会议决策', key: 'decisions' },
   { title: '行动项', key: 'action_items' },
   { title: '待确认', key: 'open_questions' },
@@ -113,7 +114,8 @@ onMounted(load)
           <h3>{{ section.title }}</h3>
           <div v-if="!section.items.length" class="notice">暂无{{ section.title }}</div>
           <article v-for="(item, index) in section.items" :key="index" class="minutes-item">
-            <p>{{ item.text || item.title || item.summary }}</p>
+            <p v-if="section.key === 'topics'"><strong>{{ item.title }}</strong><br>{{ item.summary }}</p>
+            <p v-else>{{ item.text || item.title || item.summary }}</p>
             <p v-if="section.key === 'action_items'" style="font-size:12px;margin-top:7px">
               负责人 {{ item.owner || '待确认' }} · 截止 {{ item.due || '待确认' }}
             </p>

@@ -5,7 +5,9 @@ import io
 import json
 import mimetypes
 import secrets
+import threading
 import time
+from collections import deque
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -61,21 +63,140 @@ from .schemas import (
 from .security import authorize_meeting, authorize_run, current_user, hash_password, issue_token, require_admin, verify_password
 from .seed import seed
 from .utils import iso, json_dumps, json_loads
-from .worker import create_job, sign_asset
+from .url_policy import validate_provider_url
+from .worker import create_job, create_transcript_version, current_segments, sign_asset
 
 
 settings = get_settings()
 _used_review_tickets: set[str] = set()
-_ALLOWED_UPLOAD_TYPES = {
-    ".txt": "text/plain",
-    ".md": "text/markdown",
-    ".pdf": "application/pdf",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".mp3": "audio/mpeg",
-    ".wav": "audio/wav",
-    ".m4a": "audio/mp4",
-    ".mp4": "video/mp4",
+
+# --- Rate limiting / quotas (stage 0) -------------------------------------
+# In-process sliding windows. The deployment runs a single API worker
+# (deploy/minutestrace-api.service --workers 1 behind nginx), so this is
+# effective there; multi-worker deployments must move this to shared storage
+# (tracked for a later stage) and nginx limit_req remains a second layer.
+_rate_lock = threading.Lock()
+_rate_buckets: dict[str, deque[float]] = {}
+
+
+def _prune_bucket(key: str, window_seconds: float, now: float) -> deque[float]:
+    bucket = _rate_buckets.setdefault(key, deque())
+    while bucket and bucket[0] <= now - window_seconds:
+        bucket.popleft()
+    return bucket
+
+
+def _rate_limit(key: str, limit: int, window_seconds: float = 60.0) -> None:
+    """Consume one slot or raise 429. ``limit <= 0`` disables the check."""
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    with _rate_lock:
+        bucket = _prune_bucket(key, window_seconds, now)
+        if len(bucket) >= limit:
+            retry_after = max(1, int(window_seconds - (now - bucket[0])) + 1)
+            raise HTTPException(
+                status_code=429,
+                detail="请求过于频繁，请稍后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
+        bucket.append(now)
+
+
+def _login_failure_key(request: Request, username: str) -> str:
+    client = request.client.host if request.client else "unknown"
+    return f"login:{client}:{username.lower()}"
+
+
+def _check_login_not_locked(request: Request, username: str) -> None:
+    limit = settings.login_failure_limit_per_minute
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    with _rate_lock:
+        bucket = _prune_bucket(_login_failure_key(request, username), 60.0, now)
+        if len(bucket) >= limit:
+            retry_after = max(1, int(60.0 - (now - bucket[0])) + 1)
+            raise HTTPException(
+                status_code=429,
+                detail="登录失败次数过多，请稍后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def _record_login_failure(request: Request, username: str) -> None:
+    with _rate_lock:
+        _prune_bucket(_login_failure_key(request, username), 60.0, time.monotonic()).append(time.monotonic())
+
+
+def _clear_login_failures(request: Request, username: str) -> None:
+    with _rate_lock:
+        _rate_buckets.pop(_login_failure_key(request, username), None)
+
+
+def _enforce_job_quota(db: Session, meeting: Meeting) -> None:
+    """Bound billable work per meeting owner (active + daily jobs)."""
+    owner_jobs = select(func.count(Job.id)).join(Meeting, Meeting.id == Job.meeting_id).where(
+        Meeting.owner_id == meeting.owner_id
+    )
+    if settings.max_active_jobs_per_owner > 0:
+        active = db.scalar(owner_jobs.where(Job.status.in_(["queued", "running"]))) or 0
+        if active >= settings.max_active_jobs_per_owner:
+            raise HTTPException(status_code=429, detail="进行中的任务已达配额上限，请等待完成后再提交")
+    if settings.max_jobs_per_day_per_owner > 0:
+        day_start = datetime.now(timezone.utc).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+        today = db.scalar(owner_jobs.where(Job.created_at >= day_start)) or 0
+        if today >= settings.max_jobs_per_day_per_owner:
+            raise HTTPException(status_code=429, detail="今日任务配额已用完，请明日再试")
+
+
+def _existing_job(db: Session, idempotency_key: str) -> Job | None:
+    job = db.scalar(select(Job).where(Job.idempotency_key == idempotency_key))
+    return job if job and job.status not in {"failed", "cancelled"} else None
+
+# extension -> (canonical media type, accepted declared types)
+_ALLOWED_UPLOAD_TYPES: dict[str, tuple[str, set[str]]] = {
+    ".txt": ("text/plain", {"text/plain"}),
+    ".md": ("text/markdown", {"text/markdown", "text/plain"}),
+    ".srt": ("application/x-subrip", {"application/x-subrip", "text/plain", "application/octet-stream"}),
+    ".vtt": ("text/vtt", {"text/vtt", "text/plain", "application/octet-stream"}),
+    ".pdf": ("application/pdf", {"application/pdf"}),
+    ".docx": (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+    ),
+    ".mp3": ("audio/mpeg", {"audio/mpeg", "audio/mp3"}),
+    ".wav": ("audio/wav", {"audio/wav", "audio/x-wav"}),
+    ".m4a": ("audio/mp4", {"audio/mp4", "audio/x-m4a"}),
+    ".mp4": ("video/mp4", {"video/mp4"}),
 }
+
+
+def _upload_magic_ok(extension: str, prefix: bytes) -> bool:
+    """Reject files whose bytes do not match the claimed extension."""
+    if extension in {".txt", ".md", ".srt", ".vtt"}:
+        if b"\x00" in prefix:
+            return False
+        try:
+            prefix.decode("utf-8")
+        except UnicodeDecodeError:
+            # A multi-byte character may be split at the prefix boundary.
+            try:
+                prefix[:-3].decode("utf-8")
+            except UnicodeDecodeError:
+                return False
+        return True
+    if extension == ".pdf":
+        return prefix.startswith(b"%PDF-")
+    if extension == ".docx":
+        return prefix.startswith(b"PK\x03\x04")
+    if extension == ".wav":
+        return prefix[:4] == b"RIFF" and prefix[8:12] == b"WAVE"
+    if extension in {".mp4", ".m4a"}:
+        return prefix[4:8] == b"ftyp"
+    if extension == ".mp3":
+        return prefix.startswith(b"ID3") or (len(prefix) > 1 and prefix[0] == 0xFF and prefix[1] & 0xE0 == 0xE0)
+    return False
 
 
 @asynccontextmanager
@@ -106,7 +227,10 @@ app.add_middleware(
 
 
 def meeting_dict(db: Session, meeting: Meeting, *, detailed: bool = False) -> dict[str, Any]:
-    segment_count = db.scalar(select(func.count(TranscriptSegment.id)).where(TranscriptSegment.meeting_id == meeting.id)) or 0
+    segment_count = db.scalar(select(func.count(TranscriptSegment.id)).where(
+        TranscriptSegment.meeting_id == meeting.id, TranscriptSegment.is_current.is_(True))) or 0
+    transcript_version = db.scalar(select(func.max(TranscriptSegment.version)).where(
+        TranscriptSegment.meeting_id == meeting.id, TranscriptSegment.is_current.is_(True)))
     version = db.scalar(
         select(MinutesVersion)
         .where(MinutesVersion.meeting_id == meeting.id)
@@ -128,6 +252,7 @@ def meeting_dict(db: Session, meeting: Meeting, *, detailed: bool = False) -> di
         "participants": json_loads(meeting.participants_json, []),
         "agenda": meeting.agenda,
         "segment_count": segment_count,
+        "transcript_version": transcript_version,
         "minutes_version": version.version if version else None,
         "minutes_status": version.status if version else None,
         "active_job": job_dict(running_job) if running_job else None,
@@ -179,6 +304,9 @@ def segment_dict(segment: TranscriptSegment) -> dict[str, Any]:
         "speaker_name": segment.speaker_name,
         "text": segment.text,
         "evidence_hash": segment.evidence_hash,
+        "version": segment.version,
+        "is_current": segment.is_current,
+        "source_asset_id": segment.source_asset_id,
     }
 
 
@@ -226,7 +354,50 @@ def version_dict(db: Session, version: MinutesVersion) -> dict[str, Any]:
     }
 
 
+def _content_item_text(field: str, item: dict[str, Any]) -> str:
+    if field == "topics":
+        return f"{item.get('title') or ''}：{item.get('summary') or ''}".strip("：")
+    return str(item.get("text") or "")
+
+
+def _minutes_diff(source: dict[str, Any], revised: dict[str, Any]) -> dict[str, Any]:
+    """Item-level added/removed diff so approvers see what actually changed."""
+    diff: dict[str, Any] = {"summary_changed": (source.get("summary") or "") != (revised.get("summary") or "")}
+    for field in ("topics", "decisions", "action_items", "open_questions", "risks"):
+        before = [_content_item_text(field, item) for item in source.get(field) or []]
+        after = [_content_item_text(field, item) for item in revised.get(field) or []]
+        diff[field] = {
+            "added": [text for text in after if text not in before],
+            "removed": [text for text in before if text not in after],
+        }
+    return diff
+
+
 def run_dict(db: Session, run: AgentRun) -> dict[str, Any]:
+    revised = json_loads(run.revised_json, {})
+    source_version = db.get(MinutesVersion, run.minutes_version_id)
+    source = json_loads(source_version.content_json, {}) if source_version else {}
+    candidate = revised or source
+    evidence_ids: set[int] = set()
+    for field in ("topics", "decisions", "action_items", "open_questions", "risks"):
+        for item in candidate.get(field) or []:
+            for value in item.get("evidence_segment_ids", []) or []:
+                try:
+                    evidence_ids.add(int(value))
+                except (TypeError, ValueError):
+                    continue
+    # Evidence resolves across transcript versions: cited segments are never
+    # deleted, so the approval page shows the exact original wording.
+    evidence = []
+    if evidence_ids:
+        evidence = [
+            segment_dict(item)
+            for item in db.scalars(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.meeting_id == run.meeting_id, TranscriptSegment.id.in_(evidence_ids))
+                .order_by(TranscriptSegment.ordinal)
+            )
+        ]
     return {
         "id": run.id,
         "meeting_id": run.meeting_id,
@@ -236,7 +407,10 @@ def run_dict(db: Session, run: AgentRun) -> dict[str, Any]:
         "max_rounds": run.max_rounds,
         "score": run.score,
         "issues": json_loads(run.issues_json, []),
-        "revised": json_loads(run.revised_json, {}),
+        "revised": revised,
+        "source": source,
+        "diff": _minutes_diff(source, candidate),
+        "evidence": evidence,
         "decision_reason": run.decision_reason,
         "steps": [
             {
@@ -261,10 +435,13 @@ def health() -> dict[str, str]:
 
 
 @app.post("/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _check_login_not_locked(request, payload.username)
     user = db.scalar(select(User).where(User.username == payload.username))
     if not user or not user.enabled or not verify_password(payload.password, user.password_hash):
+        _record_login_failure(request, payload.username)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号或密码错误")
+    _clear_login_failures(request, payload.username)
     return {"token": issue_token(user), "user": {"id": user.id, "username": user.username, "display_name": user.display_name, "role": user.role}}
 
 
@@ -324,7 +501,7 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user))
     evidence_coverage = round(linked_actions / action_total * 100) if action_total else 100
     scoped_meeting_count = select(func.count(Meeting.id))
     scoped_open_actions = select(func.count(ActionItem.id)).where(ActionItem.status == "open")
-    scoped_segments = select(func.count(TranscriptSegment.id))
+    scoped_segments = select(func.count(TranscriptSegment.id)).where(TranscriptSegment.is_current.is_(True))
     if user.role != "admin":
         scoped_meeting_count = scoped_meeting_count.where(Meeting.owner_id == user.id)
         scoped_open_actions = scoped_open_actions.join(Meeting, Meeting.id == ActionItem.meeting_id).where(Meeting.owner_id == user.id)
@@ -529,27 +706,34 @@ async def upload_asset(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"upload:{user.id}", settings.upload_rate_limit_per_minute)
     safe_name = Path(file.filename or "upload.bin").name
     extension = Path(safe_name).suffix.lower()
-    expected_type = _ALLOWED_UPLOAD_TYPES.get(extension)
-    if not expected_type:
-        raise HTTPException(status_code=415, detail="仅支持 TXT、Markdown、PDF、DOCX、MP3、WAV、M4A、MP4 文件")
+    allowed = _ALLOWED_UPLOAD_TYPES.get(extension)
+    if not allowed:
+        raise HTTPException(status_code=415, detail="仅支持 TXT、Markdown、SRT、VTT、PDF、DOCX、MP3、WAV、M4A、MP4 文件")
+    expected_type, accepted_types = allowed
     declared_type = (file.content_type or mimetypes.guess_type(safe_name)[0] or "").lower()
-    if declared_type and declared_type != expected_type and not (extension == ".wav" and declared_type == "audio/x-wav"):
+    if declared_type and declared_type not in accepted_types:
         raise HTTPException(status_code=415, detail="文件类型与扩展名不匹配")
     digest = hashlib.sha256()
     meeting_dir = settings.storage_dir / str(meeting_id)
     meeting_dir.mkdir(parents=True, exist_ok=True)
     temp_path = meeting_dir / f".{time.time_ns()}.upload"
     size = 0
+    prefix = b""
     try:
         with temp_path.open("wb") as output:
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > settings.max_upload_bytes:
                     raise HTTPException(status_code=413, detail=f"文件不能超过 {settings.upload_limit_mb} MB")
+                if len(prefix) < 8192:
+                    prefix += chunk[: 8192 - len(prefix)]
                 digest.update(chunk)
                 output.write(chunk)
+        if size == 0 or not _upload_magic_ok(extension, prefix):
+            raise HTTPException(status_code=415, detail="文件内容与扩展名不匹配或文件为空")
         sha256 = digest.hexdigest()
         existing = db.scalar(select(MeetingAsset).where(MeetingAsset.meeting_id == meeting_id, MeetingAsset.sha256 == sha256))
         if existing:
@@ -594,23 +778,61 @@ def public_asset(asset_id: int, expires: int, sig: str, db: Session = Depends(ge
 
 @app.post("/meetings/{meeting_id}/transcription", status_code=202)
 def queue_transcription(meeting_id: int, asset_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
     if asset_id is None:
         asset_id = db.scalar(select(MeetingAsset.id).where(MeetingAsset.meeting_id == meeting_id).order_by(MeetingAsset.created_at.desc()).limit(1))
     asset = db.get(MeetingAsset, asset_id) if asset_id else None
     if not asset or asset.meeting_id != meeting_id:
         raise HTTPException(status_code=422, detail="请先上传会议录音或文本")
-    job = create_job(db, "transcription", meeting_id, f"transcription:{asset.id}:{asset.sha256}", asset_id=asset.id)
+    if Path(asset.file_name).suffix.lower() in {".pdf", ".docx"}:
+        raise HTTPException(status_code=422, detail="PDF/DOCX 暂不支持直接转写，请上传音视频或 TXT/Markdown/SRT/VTT 文本")
+    idempotency_key = f"transcription:{asset.id}:{asset.sha256}"
+    if not _existing_job(db, idempotency_key):
+        _enforce_job_quota(db, meeting)
+    job = create_job(db, "transcription", meeting_id, idempotency_key, asset_id=asset.id)
     if job.status == "failed":
         raise HTTPException(status_code=409, detail="转写已达到最大重试次数，请更换资料后重试")
     return job_dict(job)
 
 
 @app.get("/meetings/{meeting_id}/transcript")
-def transcript(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+def transcript(
+    meeting_id: int,
+    version: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
     authorize_meeting(db, meeting_id, user)
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id).order_by(TranscriptSegment.ordinal)))
-    return {"items": [segment_dict(item) for item in segments], "total": len(segments)}
+    if version is None:
+        segments = current_segments(db, meeting_id)
+    else:
+        segments = list(db.scalars(
+            select(TranscriptSegment)
+            .where(TranscriptSegment.meeting_id == meeting_id, TranscriptSegment.version == version)
+            .order_by(TranscriptSegment.ordinal)
+        ))
+        if not segments:
+            raise HTTPException(status_code=404, detail="转写版本不存在")
+    version_rows = db.execute(
+        select(
+            TranscriptSegment.version,
+            func.count(TranscriptSegment.id),
+            func.max(TranscriptSegment.is_current),
+        )
+        .where(TranscriptSegment.meeting_id == meeting_id)
+        .group_by(TranscriptSegment.version)
+        .order_by(TranscriptSegment.version)
+    ).all()
+    return {
+        "items": [segment_dict(item) for item in segments],
+        "total": len(segments),
+        "version": segments[0].version if segments else None,
+        "versions": [
+            {"version": row[0], "segment_count": row[1], "is_current": bool(row[2])}
+            for row in version_rows
+        ],
+    }
 
 
 @app.patch("/transcript-segments/{segment_id}")
@@ -619,11 +841,33 @@ def update_segment(segment_id: int, payload: SegmentUpdate, db: Session = Depend
     if not segment:
         raise HTTPException(status_code=404, detail="转写片段不存在")
     authorize_meeting(db, segment.meeting_id, user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(segment, field, value)
-    segment.evidence_hash = hashlib.sha256(f"{segment.start_ms}:{segment.end_ms}:{segment.text}".encode()).hexdigest()
+    current = current_segments(db, segment.meeting_id)
+    # Editing by an older segment ID edits its current counterpart (same
+    # ordinal); the cited historical row itself is never rewritten.
+    target = next((item for item in current if item.ordinal == segment.ordinal), None)
+    if target is None:
+        raise HTTPException(status_code=409, detail="该片段在当前转写版本中不存在，请刷新后重试")
+    values = payload.model_dump(exclude_unset=True)
+    copied = [
+        {
+            "start_ms": item.start_ms,
+            "end_ms": item.end_ms,
+            "speaker_label": item.speaker_label,
+            "speaker_name": values.get("speaker_name", item.speaker_name) if item.id == target.id else item.speaker_name,
+            "text": values.get("text", item.text) if item.id == target.id else item.text,
+        }
+        for item in current
+    ]
+    new_version = create_transcript_version(
+        db, segment.meeting_id, copied, source_asset_id=target.source_asset_id
+    )
     db.commit()
-    return segment_dict(segment)
+    updated = db.scalar(select(TranscriptSegment).where(
+        TranscriptSegment.meeting_id == segment.meeting_id,
+        TranscriptSegment.version == new_version,
+        TranscriptSegment.ordinal == segment.ordinal,
+    ))
+    return segment_dict(updated)
 
 
 @app.post("/meetings/{meeting_id}/speaker-suggestions")
@@ -635,10 +879,11 @@ def speaker_suggestions(
 ) -> dict[str, Any]:
     meeting = authorize_meeting(db, meeting_id, user)
     participants = json_loads(meeting.participants_json, [])
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id).order_by(TranscriptSegment.ordinal)))
+    segments = current_segments(db, meeting_id)
     labels = list(dict.fromkeys(segment.speaker_label for segment in segments))
     suggestions = []
     if use_ai and segments:
+        _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
         transcript = [
             {"id": item.id, "speaker": item.speaker_name or item.speaker_label, "text": item.text}
             for item in segments[:120]
@@ -663,12 +908,20 @@ def speaker_suggestions(
 
 @app.post("/meetings/{meeting_id}/minutes/generate", status_code=202)
 def queue_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id).order_by(TranscriptSegment.ordinal)))
+    meeting = authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
+    segments = current_segments(db, meeting_id)
     if not segments:
         raise HTTPException(status_code=422, detail="请先完成会议转写")
-    source_digest = hashlib.sha256("\n".join(item.text for item in segments).encode()).hexdigest()
-    job = create_job(db, "minutes_generation", meeting_id, f"minutes:{meeting_id}:{source_digest}")
+    # Include transcript version + segment identity so re-transcription or an
+    # edit produces a fresh job instead of reusing minutes from old evidence.
+    source_digest = hashlib.sha256(
+        "\n".join(f"v{item.version}:{item.id}:{item.text}" for item in segments).encode()
+    ).hexdigest()
+    idempotency_key = f"minutes:{meeting_id}:{source_digest}"
+    if not _existing_job(db, idempotency_key):
+        _enforce_job_quota(db, meeting)
+    job = create_job(db, "minutes_generation", meeting_id, idempotency_key)
     if job.status == "failed":
         raise HTTPException(status_code=409, detail="纪要生成已达到最大重试次数，请修改转写后重试")
     return job_dict(job)
@@ -708,13 +961,15 @@ def get_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = Dep
 
 @app.post("/meetings/{meeting_id}/review-runs", status_code=202)
 def queue_review(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
     version = db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting_id).order_by(MinutesVersion.version.desc()).limit(1))
     if not version:
         raise HTTPException(status_code=422, detail="请先生成会议纪要")
     active = db.scalar(select(AgentRun).where(AgentRun.meeting_id == meeting_id, AgentRun.status.in_(["queued", "running", "waiting_human"])).order_by(AgentRun.created_at.desc()).limit(1))
     if active:
         return run_dict(db, active)
+    _enforce_job_quota(db, meeting)
     run = AgentRun(meeting_id=meeting_id, minutes_version_id=version.id, status="queued")
     db.add(run)
     db.flush()
@@ -811,7 +1066,8 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
         if claimed.rowcount != 1:
             raise HTTPException(status_code=409, detail="审校状态已被其他操作更新")
         if next_status == "cancelled":
-            db.execute(update(Job).where(Job.run_id == run_id, Job.status == "queued").values(status="cancelled"))
+            db.execute(update(Job).where(Job.run_id == run_id, Job.status == "queued").values(
+                status="cancelled", lease_owner="", lease_expires_at=None))
         db.refresh(run)
     elif action == "resume":
         if run.status not in {"cancelled", "failed"}:
@@ -853,6 +1109,8 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
         content = json_loads(run.revised_json, {}) or json_loads(source.content_json, {})
         # Approval is the last trust boundary.  Re-check candidate evidence at
         # commit time instead of relying on the earlier Agent graph snapshot.
+        # All transcript versions are retained, so evidence cited from an
+        # older version still resolves; foreign-meeting IDs never do.
         segment_ids = set(db.scalars(select(TranscriptSegment.id).where(TranscriptSegment.meeting_id == run.meeting_id)))
         blocking_issues = [issue for issue in rule_issues(content, segment_ids) if issue.get("severity") == "high"]
         if blocking_issues:
@@ -1029,6 +1287,14 @@ def update_model_config(
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ) -> dict[str, Any]:
+    try:
+        validate_provider_url(
+            payload.base_url,
+            settings.provider_allowed_hosts,
+            allow_insecure_local=settings.environment.lower() in {"development", "test"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     item = db.scalar(select(AiModelConfig).where(AiModelConfig.purpose == purpose))
     if not item:
         item = AiModelConfig(purpose=purpose)

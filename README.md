@@ -6,9 +6,17 @@ MinutesTrace 是一套面向团队会议的资料、转写、纪要和行动项�
 
 - 体验地址：<http://114.215.186.113/minutestrace/>
 - 普通成员：`demo` / `demo123456`
-- 管理员：`admin` / `demo123456`
+- 管理员：`admin`（密码不公开，见下）
 
-以上账号仅用于公开演示，不包含真实会议资料或生产权限。当前服务器显式开启 `MINUTESTRACE_PUBLIC_DEMO=true`；普通生产环境保持 `false`，并通过环境变量注入独立账号、数据库、JWT Secret 和阿里云百炼密钥。
+演示成员账号仅用于公开演示，不包含真实会议资料。当前服务器显式开启 `MINUTESTRACE_PUBLIC_DEMO=true`；普通生产环境保持 `false`，并通过环境变量注入独立账号、数据库、JWT Secret 和阿里云百炼密钥。
+
+> **演示口令边界（阶段 0 安全止血）**
+>
+> - `demo123456` 是公开口令，任何人都能登录演示成员；演示环境禁止放入真实会议资料、真实密钥以外的任何敏感数据，并受登录/上传/任务限流与配额约束。
+> - 管理员不得与演示成员共用口令。生产（含公开演示）启动时强制要求独立的 `MINUTESTRACE_ADMIN_PASSWORD`（至少 16 字符、与演示口令不同），否则服务拒绝启动（fail-closed）。管理员口令只保存在服务器环境文件（如 `/opt/minutestrace/minutestrace.env`，权限 0600）中，禁止写入仓库、README 或工单。
+> - 轮换口令：修改服务器环境文件中的 `MINUTESTRACE_DEMO_PASSWORD` / `MINUTESTRACE_ADMIN_PASSWORD` 后重启 API 与 Worker，种子逻辑会同步更新已存账号的密码哈希；轮换后旧口令立即失效。怀疑泄露时先轮换管理员口令，再轮换 JWT Secret（会使全部登录态失效）。
+> - 现有演示服务器在部署本版本前，必须先在环境文件中新增 `MINUTESTRACE_ADMIN_PASSWORD`（强随机值），否则新版本会拒绝启动；这是有意的 fail-closed，不是部署故障。
+> - 演示入口目前为 HTTP，仅可承载演示数据。承载真实会议前必须启用 HTTPS（域名 + 证书，Nginx 终止 TLS 并将 HTTP 跳转 HTTPS），并把 `MINUTESTRACE_PUBLIC_BASE_URL` 改为 `https://…`；非演示生产环境已在代码层强制要求 HTTPS 公开地址。
 
 ## 项目亮点
 
@@ -99,9 +107,19 @@ npm run dev
 
 ## 配置与生产边界
 
-复制 `backend/.env.example` 为本地环境文件，配置数据库、JWT Secret、文件存储、上传限制、任务超时和模型接口。普通生产环境拒绝 SQLite、默认 JWT Secret 和默认演示密码；公开演示模式只在明确开启 `MINUTESTRACE_PUBLIC_DEMO=true` 时创建演示身份与演示数据。账号、密钥和真实资料不会写入仓库。
+复制 `backend/.env.example` 为本地环境文件，配置数据库、JWT Secret、文件存储、上传限制、任务超时和模型接口。`MINUTESTRACE_ENVIRONMENT` 只接受 `development`/`test`/`production`，写错会拒绝启动而不是悄悄按开发环境种演示账号。普通生产环境拒绝 SQLite、默认 JWT Secret、默认演示密码和非 HTTPS 公开地址；公开演示模式只在明确开启 `MINUTESTRACE_PUBLIC_DEMO=true` 时创建演示身份与演示数据，且仍强制独立管理员口令。账号、密钥和真实资料不会写入仓库。
+
+模型/ASR 的 Base URL 必须为 HTTPS 且主机在 `MINUTESTRACE_PROVIDER_ALLOWED_HOSTS` 白名单内（默认 `dashscope.aliyuncs.com,*.aliyuncs.com`），管理员在后台改模型地址、Worker 拉取转写结果时同样校验，防止 SSRF 与 API Key 外送；接入其他供应商时先把其官方主机加入白名单。登录失败、上传与转写/纪要/审校等高成本接口有限流（429 + `Retry-After`），任务另有每会议所有者的进行中/每日配额，均可通过 `MINUTESTRACE_*_LIMIT*` / `MINUTESTRACE_MAX_*_JOBS*` 环境变量调整（0 表示关闭该项，仅建议本地调试）。
 
 生产入口为 `/minutestrace/`，API 前缀为 `/minutestrace/api/`。部署时必须同时运行 API、Worker 和 Nginx，具体文件见 [`deploy/`](deploy/)。
+
+## 数据完整性与迁移（阶段 1）
+
+- **转写版本化**：重新转写、手工改文本/说话人都会生成新的转写版本，旧版本片段不删除；纪要证据 ID 永远能回溯到被引用时的原文。`GET /meetings/{id}/transcript?version=N` 可读历史版本，响应含版本清单。批准页展示候选修订全文、与原版本的条目级 diff 以及每条证据原文，不再盲批。
+- **SRT/VTT**：上传与解析均真实支持（含说话人、`<v>` 标签、cue 设置），无效 cue（时钟越界、结束不晚于开始）会被跳过，全部无效时任务失败而不是生成假证据。PDF/DOCX 暂不支持直接转写，入队时即返回 422。上传按文件头（magic bytes）校验扩展名。
+- **Worker 租约**：任务领取写入租约所有者与到期时间，运行中按 `MINUTESTRACE_WORKER_HEARTBEAT_SECONDS` 续租，Worker 周期性（`MINUTESTRACE_WORKER_RECOVERY_INTERVAL_SECONDS`）回收过期租约，不再只在启动时恢复；租约被回收后旧 Worker 不能覆盖新状态（fencing）。
+- **唯一约束与迁移**：纪要版本 `(meeting_id, version)`、转写片段 `(meeting_id, version, ordinal)`、Agent 步骤 `(run_id, sequence)` 均有唯一约束。启动时幂等迁移会给现有库补列/补索引并记录 `mt_schema_version`；若存量数据已有重复行，启动会 fail-closed 并提示先备份清理。当前迁移只做加列/加索引，未引入 Alembic（需要降级/数据改写时再引入，避免双轨）。
+- **备份**：部署前与日常定时运行 `deploy/backup.sh`（MySQL dump + 上传目录打包，默认保留 14 天）；恢复命令见脚本头注释。未做过恢复演练的备份不算备份，首次部署本版本前应在隔离库演练一次恢复。
 
 ## GitHub 自动部署
 

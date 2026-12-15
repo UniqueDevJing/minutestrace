@@ -18,7 +18,7 @@ from .models import (
     EmployeeProfile, Job, Meeting, MeetingAsset, MinutesVersion, PromptTemplate,
     TranscriptSegment, User,
 )
-from .security import hash_password
+from .security import hash_password, verify_password
 from .utils import digest_text, json_dumps
 
 
@@ -86,6 +86,11 @@ DEMO_MEETINGS = [
 def _get_or_create_user(db: Session, username: str, display_name: str, role: str, password: str) -> User:
     user = db.scalar(select(User).where(User.username == username))
     if user:
+        # Rotating MINUTESTRACE_DEMO_PASSWORD / MINUTESTRACE_ADMIN_PASSWORD in
+        # the environment must actually rotate the stored credential;
+        # otherwise a leaked demo password stays valid forever.
+        if password and not verify_password(password, user.password_hash):
+            user.password_hash = hash_password(password)
         return user
     user = User(username=username, display_name=display_name, password_hash=hash_password(password), role=role)
     db.add(user)
@@ -131,12 +136,12 @@ def _seed_meeting(db: Session, settings, owner: User, item: dict) -> Meeting:
 
     transcript_text = "\n".join(f"{speaker}：{text}" for speaker, text in item["segments"])
     asset = _ensure_demo_asset(settings, db, meeting, item["file"], transcript_text) if item["file"] else None
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id).order_by(TranscriptSegment.ordinal)))
+    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id, TranscriptSegment.is_current.is_(True)).order_by(TranscriptSegment.ordinal)))
     if item["segments"] and not segments:
         for ordinal, (speaker, text) in enumerate(item["segments"], 1):
             start = (ordinal - 1) * 22000
             db.add(TranscriptSegment(meeting_id=meeting.id, ordinal=ordinal, start_ms=start, end_ms=start + 20000, speaker_label=f"speaker-{(ordinal - 1) % 3}", speaker_name=speaker, text=text, evidence_hash=digest_text([text])))
-        db.flush(); segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id).order_by(TranscriptSegment.ordinal)))
+        db.flush(); segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id, TranscriptSegment.is_current.is_(True)).order_by(TranscriptSegment.ordinal)))
     if asset and not db.scalar(select(Job).where(Job.idempotency_key == f"seed:transcription:{item['key']}")):
         db.add(Job(kind="transcription", status="succeeded", progress=100, meeting_id=meeting.id, asset_id=asset.id, idempotency_key=f"seed:transcription:{item['key']}", result_json=json_dumps({"segments": len(segments), "source": "demo-seed"})))
 
@@ -172,7 +177,7 @@ def seed(db: Session) -> None:
     demo_enabled = (not production) or settings.public_demo
     if demo_enabled:
         demo = _get_or_create_user(db, "demo", "演示成员", "employee", settings.demo_password)
-        admin = _get_or_create_user(db, "admin", "系统管理员", "admin", settings.demo_password)
+        admin = _get_or_create_user(db, "admin", "系统管理员", "admin", settings.admin_password or settings.demo_password)
     department = db.scalar(select(Department).where(Department.code == "product"))
     if not department:
         department = Department(name="产品与工程", code="product"); db.add(department); db.flush()

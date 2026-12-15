@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .models import AiCallLog, AiModelConfig, PromptTemplate
 from .schemas import MinutesContent, ReviewIssues, SpeakerSuggestions
+from .url_policy import validate_provider_url
 
 
 class QwenClient:
@@ -79,8 +80,16 @@ class QwenClient:
                         "schema": response_schema.model_json_schema(),
                     },
                 }
+            # Re-validate at call time: a legacy/admin-edited DB row must not
+            # be able to redirect the bearer key to an internal service.
+            validate_provider_url(
+                base_url,
+                self.settings.provider_allowed_hosts,
+                allow_insecure_local=self.settings.environment.lower() in {"development", "test"},
+            )
             response = httpx.post(
                 f"{base_url.rstrip('/')}/chat/completions",
+                follow_redirects=False,
                 headers={"Authorization": f"Bearer {self.settings.llm_api_key}"},
                 json={
                     "model": model,

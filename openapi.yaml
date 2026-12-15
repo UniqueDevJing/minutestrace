@@ -148,18 +148,38 @@ paths:
     parameters:
       - $ref: '#/components/parameters/MeetingId'
     get:
-      summary: Return ordered transcript segments
+      summary: Return ordered transcript segments (current version unless ?version=N)
+      parameters:
+        - in: query
+          name: version
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: Historical transcript version; omitted means current version
       responses:
         '200':
-          description: Transcript segments
+          description: Transcript segments with version metadata and version list
           content:
             application/json:
               schema:
-                type: array
-                items: { $ref: '#/components/schemas/TranscriptSegment' }
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/TranscriptSegment' }
+                  total: { type: integer }
+                  version: { type: [integer, 'null'] }
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version: { type: integer }
+                        segment_count: { type: integer }
+                        is_current: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
   /transcript-segments/{segment_id}:
     patch:
-      summary: Correct transcript text or confirmed speaker
+      summary: Correct transcript text or speaker (creates a new transcript version)
       parameters:
         - in: path
           name: segment_id
