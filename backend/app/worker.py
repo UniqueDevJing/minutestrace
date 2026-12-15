@@ -4,14 +4,17 @@ import json
 import mimetypes
 import os
 import re
+import socket
 import subprocess
+import threading
 import time
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +30,7 @@ from .utils import digest_text, json_dumps, json_loads
 
 
 TERMINAL_JOBS = {"succeeded", "failed", "cancelled"}
+WORKER_ID = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
 
 def sign_asset(asset_id: int, expires: int) -> str:
@@ -50,6 +54,8 @@ def create_job(db: Session, kind: str, meeting_id: int, idempotency_key: str, as
         existing.status = "queued"
         existing.progress = 0
         existing.error = ""
+        existing.lease_owner = ""
+        existing.lease_expires_at = None
         existing.attempt += 1
         existing.updated_at = utcnow()
         db.commit()
@@ -71,6 +77,8 @@ def create_job(db: Session, kind: str, meeting_id: int, idempotency_key: str, as
 
 
 def parse_text_transcript(path: Path) -> list[dict[str, Any]]:
+    if path.suffix.lower() in {".srt", ".vtt"}:
+        return parse_subtitle_transcript(path)
     lines = [line.strip() for line in path.read_text(encoding="utf-8", errors="ignore").splitlines() if line.strip()]
     segments = []
     for line in lines:
@@ -105,6 +113,67 @@ def parse_text_transcript(path: Path) -> list[dict[str, Any]]:
                 "text": text,
             }
         )
+    return segments
+
+
+_CUE_TIME = r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})"
+_CUE_RANGE = re.compile(rf"^{_CUE_TIME}\s*-->\s*{_CUE_TIME}")
+
+
+def _cue_ms(hours: str | None, minutes: str, seconds: str, millis: str) -> int | None:
+    if int(minutes) >= 60 or int(seconds) >= 60:
+        return None
+    return ((int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds)) * 1000
+            + int(millis.ljust(3, "0")))
+
+
+def parse_subtitle_transcript(path: Path) -> list[dict[str, Any]]:
+    """Parse real SRT/WebVTT cues (index/header/settings/tags/speaker voice).
+
+    Invalid cues (bad clock values, end <= start, empty text) are skipped
+    rather than normalised into fake evidence; a file with no valid cue
+    yields no segments and the job fails closed upstream.
+    """
+    raw = path.read_text(encoding="utf-8-sig", errors="ignore")
+    blocks = re.split(r"\r?\n\s*\r?\n", raw)
+    segments: list[dict[str, Any]] = []
+    speaker_labels: dict[str, str] = {}
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if not lines or lines[0].startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
+            continue
+        timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
+        if timing_index is None:
+            continue
+        matched = _CUE_RANGE.match(lines[timing_index])
+        if not matched:
+            continue
+        start_ms = _cue_ms(*matched.groups()[:4])
+        end_ms = _cue_ms(*matched.groups()[4:])
+        if start_ms is None or end_ms is None or end_ms <= start_ms:
+            continue
+        text = " ".join(lines[timing_index + 1:]).strip()
+        speaker = None
+        voice = re.match(r"<v(?:\.[^ >]+)?\s+([^>]+)>(.*)", text)
+        if voice:
+            speaker, text = voice.group(1).strip(), voice.group(2)
+        text = re.sub(r"<[^>]+>", "", text).strip()
+        if speaker is None:
+            named = re.match(r"([^：:]{1,24})[：:]\s*(.+)", text)
+            if named:
+                speaker, text = named.group(1).strip(), named.group(2).strip()
+        if not text:
+            continue
+        label_key = speaker or "speaker-0"
+        if label_key not in speaker_labels:
+            speaker_labels[label_key] = f"speaker-{len(speaker_labels)}"
+        segments.append({
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "speaker_label": speaker_labels[label_key],
+            "speaker_name": speaker,
+            "text": text,
+        })
     return segments
 
 
@@ -300,6 +369,8 @@ def transcribe_job(db: Session, job: Job) -> None:
         raise RuntimeError("没有可转写的会议资料")
     path = Path(asset.storage_path)
     suffix = path.suffix.lower()
+    if suffix in {".pdf", ".docx"}:
+        raise RuntimeError("PDF/DOCX 暂不支持直接转写，请上传音视频或 TXT/Markdown/SRT/VTT 文本")
     if suffix in {".txt", ".md", ".srt", ".vtt"}:
         segments = parse_text_transcript(path)
     else:
@@ -315,11 +386,53 @@ def transcribe_job(db: Session, job: Job) -> None:
             db.commit()
     if not segments:
         raise RuntimeError("资料中没有可用的转写内容")
-    db.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == job.meeting_id))
-    for ordinal, segment in enumerate(segments, 1):
-        db.add(TranscriptSegment(meeting_id=job.meeting_id, ordinal=ordinal, **segment))
+    version = create_transcript_version(db, job.meeting_id, segments, source_asset_id=asset.id)
     job.progress = 100
-    job.result_json = json_dumps({"segments": len(segments)})
+    job.result_json = json_dumps({"segments": len(segments), "transcript_version": version})
+
+
+def create_transcript_version(
+    db: Session,
+    meeting_id: int,
+    segments: list[dict[str, Any]],
+    source_asset_id: int | None = None,
+) -> int:
+    """Append a new current transcript version; older versions stay citable."""
+    # Serialise version allocation per meeting where row locks exist.
+    db.execute(select(Meeting.id).where(Meeting.id == meeting_id).with_for_update()).scalar_one()
+    next_version = (
+        db.scalar(select(func.max(TranscriptSegment.version)).where(
+            TranscriptSegment.meeting_id == meeting_id)) or 0
+    ) + 1
+    db.execute(
+        update(TranscriptSegment)
+        .where(TranscriptSegment.meeting_id == meeting_id, TranscriptSegment.is_current.is_(True))
+        .values(is_current=False)
+    )
+    for ordinal, segment in enumerate(segments, 1):
+        db.add(TranscriptSegment(
+            meeting_id=meeting_id,
+            version=next_version,
+            is_current=True,
+            source_asset_id=source_asset_id,
+            ordinal=ordinal,
+            start_ms=int(segment["start_ms"]),
+            end_ms=int(segment["end_ms"]),
+            speaker_label=str(segment.get("speaker_label") or "speaker-0"),
+            speaker_name=segment.get("speaker_name"),
+            text=str(segment["text"]),
+            evidence_hash=digest_text([str(segment["text"])]),
+        ))
+    db.flush()
+    return next_version
+
+
+def current_segments(db: Session, meeting_id: int) -> list[TranscriptSegment]:
+    return list(db.scalars(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.meeting_id == meeting_id, TranscriptSegment.is_current.is_(True))
+        .order_by(TranscriptSegment.ordinal)
+    ))
 
 
 def fallback_minutes(segments: list[TranscriptSegment]) -> dict[str, Any]:
@@ -381,7 +494,7 @@ def _sanitize_minutes_evidence(content: dict[str, Any], valid_ids: set[int]) -> 
 
 def minutes_job(db: Session, job: Job) -> None:
     meeting = db.get(Meeting, job.meeting_id)
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == job.meeting_id).order_by(TranscriptSegment.ordinal)))
+    segments = current_segments(db, job.meeting_id)
     if not meeting or not segments:
         raise RuntimeError("请先完成会议转写")
     transcript = [
@@ -395,6 +508,7 @@ def minutes_job(db: Session, job: Job) -> None:
     valid_ids = {item.id for item in segments}
     content, invalid_evidence = _sanitize_minutes_evidence(content, valid_ids)
     content["_meta"] = {
+        "transcript_version": segments[0].version,
         "generation_source": generation_source,
         "provider_status": client.last_call_status,
         "provider_error": client.last_call_error[:240] if client.last_call_error else "",
@@ -429,7 +543,7 @@ def review_job(db: Session, job: Job) -> None:
     if not run:
         raise RuntimeError("Agent 运行不存在")
     version = db.get(MinutesVersion, run.minutes_version_id)
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == run.meeting_id).order_by(TranscriptSegment.ordinal)))
+    segments = current_segments(db, run.meeting_id)
     transcript = [
         {"id": item.id, "start_ms": item.start_ms, "end_ms": item.end_ms, "speaker": item.speaker_name or item.speaker_label, "text": item.text}
         for item in segments
@@ -478,16 +592,55 @@ def review_job(db: Session, job: Job) -> None:
     job.result_json = json_dumps({"run_id": run.id, "score": run.score})
 
 
-def process(job_id: int) -> None:
+def _lease_deadline() -> datetime:
+    return utcnow() + timedelta(seconds=get_settings().worker_stale_seconds)
+
+
+def renew_lease(db: Session, job_id: int, lease_owner: str) -> bool:
+    """Extend the lease only if this worker still owns the running job."""
+    changed = db.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "running", Job.lease_owner == lease_owner)
+        .values(heartbeat_at=utcnow(), lease_expires_at=_lease_deadline())
+    )
+    db.commit()
+    return changed.rowcount == 1
+
+
+def _heartbeat_loop(job_id: int, lease_owner: str, stop: threading.Event) -> None:
+    interval = max(0.05, float(get_settings().worker_heartbeat_seconds))
+    while not stop.wait(interval):
+        try:
+            with SessionLocal() as db:
+                if not renew_lease(db, job_id, lease_owner):
+                    return  # lease lost (recovered by another worker); stop renewing
+        except Exception:
+            # A transient DB error must not kill the job; the next tick retries
+            # and the lease duration leaves several ticks of slack.
+            continue
+
+
+def process(job_id: int, lease_owner: str | None = None) -> None:
+    owner = lease_owner or WORKER_ID
+    stop_heartbeat = threading.Event()
+    heartbeat: threading.Thread | None = None
     with SessionLocal() as db:
         job = db.get(Job, job_id)
         if not job or job.status in TERMINAL_JOBS:
             return
+        if job.status == "running" and job.lease_owner and job.lease_owner != owner:
+            return  # another worker owns this job (fencing)
         job.attempt += 1
         job.status = "running"
         job.progress = 5
         job.heartbeat_at = utcnow()
+        job.lease_owner = owner
+        job.lease_expires_at = _lease_deadline()
         db.commit()
+        heartbeat = threading.Thread(
+            target=_heartbeat_loop, args=(job_id, owner, stop_heartbeat), daemon=True
+        )
+        heartbeat.start()
         try:
             if job.kind == "transcription":
                 transcribe_job(db, job)
@@ -497,6 +650,12 @@ def process(job_id: int) -> None:
                 review_job(db, job)
             else:
                 raise RuntimeError(f"未知任务类型：{job.kind}")
+            db.refresh(job)
+            if job.lease_owner != owner:
+                # Lease was recovered by another worker mid-run; do not
+                # overwrite its state with our (stale) result.
+                db.rollback()
+                return
             if job.status not in TERMINAL_JOBS:
                 job.status = "succeeded"
             job.progress = 100
@@ -504,6 +663,8 @@ def process(job_id: int) -> None:
             # 清除失败步骤尚未提交的数据，并恢复可用事务后再记录重试状态。
             db.rollback()
             job = db.get(Job, job_id)
+            if job.lease_owner not in ("", owner):
+                return
             should_retry = job.attempt < get_settings().job_max_attempts
             job.status = "queued" if should_retry else "failed"
             job.error = str(exc)[:2000]
@@ -512,41 +673,84 @@ def process(job_id: int) -> None:
                 if run:
                     run.status = "queued" if should_retry else "failed"
         finally:
-            job.heartbeat_at = utcnow()
-            db.commit()
+            stop_heartbeat.set()
+            if heartbeat:
+                heartbeat.join(timeout=2)
+            job = db.get(Job, job_id)
+            if job and job.lease_owner == owner:
+                job.heartbeat_at = utcnow()
+                if job.status != "running":
+                    job.lease_owner = ""
+                    job.lease_expires_at = None
+                db.commit()
 
 
-def claim_next_job(db: Session) -> int | None:
+def claim_next_job(db: Session, lease_owner: str | None = None) -> int | None:
+    owner = lease_owner or WORKER_ID
     job = db.scalar(select(Job).where(Job.status == "queued").order_by(Job.created_at).limit(1))
     if not job:
         return None
-    changed = db.execute(update(Job).where(Job.id == job.id, Job.status == "queued").values(status="running", heartbeat_at=utcnow()))
+    changed = db.execute(
+        update(Job)
+        .where(Job.id == job.id, Job.status == "queued")
+        .values(
+            status="running",
+            heartbeat_at=utcnow(),
+            lease_owner=owner,
+            lease_expires_at=_lease_deadline(),
+        )
+    )
     db.commit()
     return job.id if changed.rowcount == 1 else None
 
 
-def recover_stale_jobs(db: Session) -> None:
+def _stale_condition(cutoff: datetime):
+    now = utcnow()
+    return or_(
+        Job.lease_expires_at < now,
+        Job.lease_expires_at.is_(None) & (Job.heartbeat_at < cutoff),
+        Job.lease_expires_at.is_(None) & Job.heartbeat_at.is_(None),
+    )
+
+
+def recover_stale_jobs(db: Session) -> int:
+    """Requeue/fail jobs whose lease expired. Safe to run periodically.
+
+    Each job is transitioned with a conditional update keyed on the lease
+    expiry observed, so a worker that renews concurrently wins the race and
+    its job is not stolen.
+    """
     cutoff = utcnow() - timedelta(seconds=get_settings().worker_stale_seconds)
-    stale_run_ids = list(db.scalars(select(Job.run_id).where(
-        Job.status == "running", Job.heartbeat_at < cutoff, Job.run_id.is_not(None)
-    )))
-    db.execute(
-        update(Job)
-        .where(Job.status == "running", Job.heartbeat_at < cutoff, Job.attempt < get_settings().job_max_attempts)
-        .values(status="queued", error="任务在服务重启后自动恢复")
-    )
-    db.execute(
-        update(Job)
-        .where(Job.status == "running", Job.heartbeat_at < cutoff, Job.attempt >= get_settings().job_max_attempts)
-        .values(status="failed", error="任务超过最大重试次数")
-    )
-    if stale_run_ids:
-        # 审校状态必须跟随任务恢复结果，耗尽重试不能继续显示排队。
-        for run_id in stale_run_ids:
-            job = db.scalar(select(Job).where(Job.run_id == run_id).order_by(Job.id.desc()))
-            if job:
-                db.execute(update(AgentRun).where(AgentRun.id == run_id, AgentRun.status == "running").values(status=job.status))
+    stale = list(db.scalars(select(Job).where(Job.status == "running", _stale_condition(cutoff))))
+    recovered = 0
+    for job in stale:
+        should_retry = job.attempt < get_settings().job_max_attempts
+        next_status = "queued" if should_retry else "failed"
+        condition = Job.lease_expires_at.is_(None) if job.lease_expires_at is None else (
+            Job.lease_expires_at == job.lease_expires_at
+        )
+        changed = db.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.status == "running", condition)
+            .values(
+                status=next_status,
+                error="任务租约过期，已自动恢复" if should_retry else "任务超过最大重试次数",
+                lease_owner="",
+                lease_expires_at=None,
+            )
+        )
+        if changed.rowcount != 1:
+            continue
+        recovered += 1
+        if job.run_id:
+            # 审校状态必须跟随任务恢复结果，耗尽重试不能继续显示排队。
+            db.execute(
+                update(AgentRun)
+                .where(AgentRun.id == job.run_id, AgentRun.status == "running")
+                .values(status=next_status)
+            )
     db.commit()
+    return recovered
 
 
 def run_forever() -> None:
@@ -554,7 +758,14 @@ def run_forever() -> None:
     with SessionLocal() as db:
         seed(db)
         recover_stale_jobs(db)
+    last_recovery = time.monotonic()
     while True:
+        # Periodic recovery: a worker that dies mid-job must not strand the
+        # job until the next process restart.
+        if time.monotonic() - last_recovery >= get_settings().worker_recovery_interval_seconds:
+            with SessionLocal() as db:
+                recover_stale_jobs(db)
+            last_recovery = time.monotonic()
         with SessionLocal() as db:
             job_id = claim_next_job(db)
         if job_id:

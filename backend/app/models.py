@@ -71,13 +71,29 @@ class Job(Base, TimestampMixin):
     error: Mapped[str] = mapped_column(Text, default="")
     attempt: Mapped[int] = mapped_column(Integer, default=0)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Lease fencing: only the worker named here may renew/complete the job.
+    lease_owner: Mapped[str] = mapped_column(String(64), default="")
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class TranscriptSegment(Base, TimestampMixin):
+    """One segment of one transcript version.
+
+    Re-transcription and manual edits create a new version instead of
+    deleting/overwriting rows, so minutes evidence IDs from older versions
+    keep resolving to the exact text that was cited.
+    """
+
     __tablename__ = "mt_transcript_segment"
+    __table_args__ = (
+        UniqueConstraint("meeting_id", "version", "ordinal", name="uq_mt_segment_meeting_version_ordinal"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     meeting_id: Mapped[int] = mapped_column(ForeignKey("mt_meeting.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    source_asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ordinal: Mapped[int] = mapped_column(Integer)
     start_ms: Mapped[int] = mapped_column(Integer)
     end_ms: Mapped[int] = mapped_column(Integer)
@@ -89,6 +105,7 @@ class TranscriptSegment(Base, TimestampMixin):
 
 class MinutesVersion(Base, TimestampMixin):
     __tablename__ = "mt_minutes_version"
+    __table_args__ = (UniqueConstraint("meeting_id", "version", name="uq_mt_minutes_meeting_version"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     meeting_id: Mapped[int] = mapped_column(ForeignKey("mt_meeting.id"), index=True)
@@ -131,6 +148,7 @@ class AgentRun(Base, TimestampMixin):
 
 class AgentStep(Base, TimestampMixin):
     __tablename__ = "mt_agent_step"
+    __table_args__ = (UniqueConstraint("run_id", "sequence", name="uq_mt_agent_step_run_sequence"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("mt_agent_run.id"), index=True)

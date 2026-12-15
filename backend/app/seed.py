@@ -136,12 +136,12 @@ def _seed_meeting(db: Session, settings, owner: User, item: dict) -> Meeting:
 
     transcript_text = "\n".join(f"{speaker}：{text}" for speaker, text in item["segments"])
     asset = _ensure_demo_asset(settings, db, meeting, item["file"], transcript_text) if item["file"] else None
-    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id).order_by(TranscriptSegment.ordinal)))
+    segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id, TranscriptSegment.is_current.is_(True)).order_by(TranscriptSegment.ordinal)))
     if item["segments"] and not segments:
         for ordinal, (speaker, text) in enumerate(item["segments"], 1):
             start = (ordinal - 1) * 22000
             db.add(TranscriptSegment(meeting_id=meeting.id, ordinal=ordinal, start_ms=start, end_ms=start + 20000, speaker_label=f"speaker-{(ordinal - 1) % 3}", speaker_name=speaker, text=text, evidence_hash=digest_text([text])))
-        db.flush(); segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id).order_by(TranscriptSegment.ordinal)))
+        db.flush(); segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting.id, TranscriptSegment.is_current.is_(True)).order_by(TranscriptSegment.ordinal)))
     if asset and not db.scalar(select(Job).where(Job.idempotency_key == f"seed:transcription:{item['key']}")):
         db.add(Job(kind="transcription", status="succeeded", progress=100, meeting_id=meeting.id, asset_id=asset.id, idempotency_key=f"seed:transcription:{item['key']}", result_json=json_dumps({"segments": len(segments), "source": "demo-seed"})))
 

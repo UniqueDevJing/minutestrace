@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     max_active_jobs_per_owner: int = 10
     max_jobs_per_day_per_owner: int = 100
     worker_stale_seconds: int = 180
+    worker_heartbeat_seconds: int = 30
+    worker_recovery_interval_seconds: int = 30
     job_max_attempts: int = 3
     asr_segment_minutes: int = 20
     ffmpeg_timeout_seconds: int = 120
@@ -69,6 +71,10 @@ def validate_runtime_settings(settings: Settings) -> None:
         raise RuntimeError("MINUTESTRACE_JWT_TTL_MINUTES 必须在 5..10080 之间")
     if settings.worker_stale_seconds < 30 or not 1 <= settings.job_max_attempts <= 10:
         raise RuntimeError("Worker 租约/重试配置超出安全范围")
+    if not 1 <= settings.worker_heartbeat_seconds < settings.worker_stale_seconds:
+        raise RuntimeError("Worker 心跳间隔必须小于租约时长，否则长任务会被误回收")
+    if settings.worker_recovery_interval_seconds < 1:
+        raise RuntimeError("Worker 周期恢复间隔至少 1 秒")
     for name in (
         "login_failure_limit_per_minute",
         "expensive_rate_limit_per_minute",

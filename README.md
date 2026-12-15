@@ -113,6 +113,14 @@ npm run dev
 
 生产入口为 `/minutestrace/`，API 前缀为 `/minutestrace/api/`。部署时必须同时运行 API、Worker 和 Nginx，具体文件见 [`deploy/`](deploy/)。
 
+## 数据完整性与迁移（阶段 1）
+
+- **转写版本化**：重新转写、手工改文本/说话人都会生成新的转写版本，旧版本片段不删除；纪要证据 ID 永远能回溯到被引用时的原文。`GET /meetings/{id}/transcript?version=N` 可读历史版本，响应含版本清单。批准页展示候选修订全文、与原版本的条目级 diff 以及每条证据原文，不再盲批。
+- **SRT/VTT**：上传与解析均真实支持（含说话人、`<v>` 标签、cue 设置），无效 cue（时钟越界、结束不晚于开始）会被跳过，全部无效时任务失败而不是生成假证据。PDF/DOCX 暂不支持直接转写，入队时即返回 422。上传按文件头（magic bytes）校验扩展名。
+- **Worker 租约**：任务领取写入租约所有者与到期时间，运行中按 `MINUTESTRACE_WORKER_HEARTBEAT_SECONDS` 续租，Worker 周期性（`MINUTESTRACE_WORKER_RECOVERY_INTERVAL_SECONDS`）回收过期租约，不再只在启动时恢复；租约被回收后旧 Worker 不能覆盖新状态（fencing）。
+- **唯一约束与迁移**：纪要版本 `(meeting_id, version)`、转写片段 `(meeting_id, version, ordinal)`、Agent 步骤 `(run_id, sequence)` 均有唯一约束。启动时幂等迁移会给现有库补列/补索引并记录 `mt_schema_version`；若存量数据已有重复行，启动会 fail-closed 并提示先备份清理。当前迁移只做加列/加索引，未引入 Alembic（需要降级/数据改写时再引入，避免双轨）。
+- **备份**：部署前与日常定时运行 `deploy/backup.sh`（MySQL dump + 上传目录打包，默认保留 14 天）；恢复命令见脚本头注释。未做过恢复演练的备份不算备份，首次部署本版本前应在隔离库演练一次恢复。
+
 ## GitHub 自动部署
 
 `.github/workflows/deploy-production.yml` 会在 `main` 分支推送后执行后端测试、前端构建，并通过 SSH 发布到 `/opt/minutestrace`。发布前保留当前 `current` 与 `web` 软链接，安装脚本或健康检查失败时恢复上一版本。
