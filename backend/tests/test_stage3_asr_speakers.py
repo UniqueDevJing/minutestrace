@@ -1,11 +1,9 @@
 """Stage 3: ASR provider interface, word timestamps, speaker batch
 rename/merge, low-confidence-first review queue."""
-import json
 from datetime import datetime, timezone
 
 import httpx
 import pytest
-from sqlalchemy import select
 
 from app.asr import (
     AsrProviderUnavailable,
@@ -16,8 +14,8 @@ from app.asr import (
 )
 from app.config import get_settings
 from app.database import SessionLocal
-from app.models import MeetingAsset, TranscriptSegment
-from app.worker import asr_transcribe, create_transcript_version, process
+from app.models import MeetingAsset
+from app.worker import asr_transcribe, create_transcript_version
 
 
 def test_provider_catalog_labels_unverified_skeletons():

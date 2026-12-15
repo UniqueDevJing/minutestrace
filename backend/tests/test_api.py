@@ -107,7 +107,7 @@ def test_review_can_resume_before_worker_runs(client: TestClient, auth: dict[str
         json={"title": "恢复测试", "starts_at": datetime.now(timezone.utc).isoformat(), "participants": []},
     )
     meeting_id = created.json()["id"]
-    upload = client.post(
+    client.post(
         f"/meetings/{meeting_id}/assets",
         headers=auth,
         files={"file": ("meeting.txt", "[00:01] 林澄：确认恢复流程。", "text/plain")},

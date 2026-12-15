@@ -11,7 +11,7 @@ Core invariants under test:
 import io
 import json
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime
 
 from app.database import SessionLocal
 from app.mcp_server import handle_message

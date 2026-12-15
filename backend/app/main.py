@@ -19,14 +19,14 @@ from urllib.parse import quote
 from docx import Document
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen import canvas
 import jwt
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -50,6 +50,7 @@ from .models import (
     PromptTemplate,
     TranscriptSegment,
     User,
+    WorkerHeartbeat,
 )
 from .schemas import (
     ActionItemUpdate,
@@ -439,9 +440,62 @@ def run_dict(db: Session, run: AgentRun) -> dict[str, Any]:
     }
 
 
+def health_payload(db: Session) -> dict[str, Any]:
+    """Real dependency checks: DB round-trip + freshest worker heartbeat.
+
+    ``database``: ok | error. ``worker``: ok | stale | unknown (no worker
+    has ever heartbeated, e.g. API-only local dev). The payload never leaks
+    connection strings or exception details to unauthenticated callers.
+    """
+    database = "ok"
+    worker = "unknown"
+    worker_age: float | None = None
+    try:
+        db.execute(text("SELECT 1"))
+        latest = db.scalar(
+            select(WorkerHeartbeat).order_by(WorkerHeartbeat.last_seen_at.desc()).limit(1)
+        )
+        if latest is not None:
+            worker_age = max(
+                0.0,
+                (datetime.now(timezone.utc).replace(tzinfo=None) - latest.last_seen_at).total_seconds(),
+            )
+            worker = "ok" if worker_age <= settings.worker_health_stale_seconds else "stale"
+    except Exception:
+        db.rollback()
+        database = "error"
+        worker = "unknown"
+    ready = database == "ok" and worker == "ok"
+    return {
+        # Liveness status tracks the database; readiness (DB + worker) is
+        # the separate "ready" flag gated by /health/ready.
+        "status": "ok" if database == "ok" else "error",
+        "service": settings.app_name,
+        "environment": settings.environment,
+        "database": database,
+        "worker": worker,
+        "worker_last_seen_age_seconds": round(worker_age, 1) if worker_age is not None else None,
+        "ready": ready,
+    }
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": settings.app_name, "environment": settings.environment}
+def health(db: Session = Depends(get_db)) -> JSONResponse:
+    """Liveness + database: 503 only when the DB is unreachable.
+
+    Worker state is reported in the body but does not fail liveness, so
+    API-only local development and browser E2E (no worker process) keep
+    working; production deploys gate on /health/ready instead.
+    """
+    payload = health_payload(db)
+    return JSONResponse(payload, status_code=200 if payload["database"] == "ok" else 503)
+
+
+@app.get("/health/ready")
+def health_ready(db: Session = Depends(get_db)) -> JSONResponse:
+    """Readiness: DB reachable AND a worker heartbeat within the stale window."""
+    payload = health_payload(db)
+    return JSONResponse(payload, status_code=200 if payload["ready"] else 503)
 
 
 @app.post("/auth/login")
@@ -1421,6 +1475,10 @@ def action_item_export_rows(
     statement = (
         select(ActionItem, Meeting)
         .join(Meeting, Meeting.id == ActionItem.meeting_id)
+        # Only action items of an approved minutes version may leave the
+        # system (seed/demo rows for waiting-human versions are excluded).
+        .join(MinutesVersion, MinutesVersion.id == ActionItem.minutes_version_id)
+        .where(MinutesVersion.status == "approved")
         .order_by(Meeting.starts_at.desc(), ActionItem.id)
     )
     if user.role != "admin":
@@ -1629,8 +1687,8 @@ def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern=
         for title, rows in sections:
             lines.append(f"## {title}")
             lines.append("")
-            for text, is_quote in rows:
-                lines.append(f"> {text}" if is_quote else f"- {text}")
+            for row_text, is_quote in rows:
+                lines.append(f"> {row_text}" if is_quote else f"- {row_text}")
             lines.append("")
         return Response(
             "\n".join(lines),
@@ -1643,12 +1701,12 @@ def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern=
         document.add_paragraph(f"会议时间：{meeting.starts_at:%Y-%m-%d %H:%M}    纪要版本：V{version.version}（已批准，含证据原文）")
         for title, rows in sections:
             document.add_heading(title, level=1)
-            for text, is_quote in rows:
+            for row_text, is_quote in rows:
                 if is_quote:
                     paragraph = document.add_paragraph(style="Intense Quote")
-                    paragraph.add_run(text)
+                    paragraph.add_run(row_text)
                 else:
-                    document.add_paragraph(text, style="List Bullet" if len(rows) > 1 else None)
+                    document.add_paragraph(row_text, style="List Bullet" if len(rows) > 1 else None)
         buffer = io.BytesIO()
         document.save(buffer)
         return Response(buffer.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}.docx"})
@@ -1668,14 +1726,14 @@ def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern=
             pdf.showPage(); y = height - 52
         pdf.setFont("STSong-Light", 14); pdf.drawString(48, y, title)
         pdf.setFont("STSong-Light", 10)
-        for text, is_quote in rows:
+        for row_text, is_quote in rows:
             indent = 70 if is_quote else 58
             chunk = 44 if is_quote else 46
-            for start in range(0, len(text), chunk):
+            for start in range(0, len(row_text), chunk):
                 y -= 18
                 if y < 52:
                     pdf.showPage(); y = height - 52; pdf.setFont("STSong-Light", 10)
-                pdf.drawString(indent, y, text[start:start + chunk])
+                pdf.drawString(indent, y, row_text[start:start + chunk])
     pdf.save()
     return Response(buffer.getvalue(), media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}.pdf"})
 

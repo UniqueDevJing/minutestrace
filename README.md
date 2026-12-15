@@ -121,6 +121,12 @@ npm run dev
 - **唯一约束与迁移**：纪要版本 `(meeting_id, version)`、转写片段 `(meeting_id, version, ordinal)`、Agent 步骤 `(run_id, sequence)` 均有唯一约束。启动时幂等迁移会给现有库补列/补索引并记录 `mt_schema_version`；若存量数据已有重复行，启动会 fail-closed 并提示先备份清理。当前迁移只做加列/加索引，未引入 Alembic（需要降级/数据改写时再引入，避免双轨）。
 - **备份**：部署前与日常定时运行 `deploy/backup.sh`（MySQL dump + 上传目录打包，默认保留 14 天）；恢复命令见脚本头注释。未做过恢复演练的备份不算备份，首次部署本版本前应在隔离库演练一次恢复。
 
+## 证据生成与 ASR/说话人审核（阶段 2–3）
+
+- **FRAME 事实层**：纪要由原子事实（`facts`，每条强制绑定 `segment_ids`）组装，不直接由原始转写生成；长会议按 `MINUTESTRACE_MINUTES_CHUNK_CHARS` 分块抽取（带重叠、不截断），无效/跨会议证据引用被确定性过滤并留痕，负责人/截止时间无证据支撑时强制「待确认」而非推断。转写内容以不可信数据围栏隔离，注入指令不能改写纪要结构；供应商返回经严格 Schema 校验（未知字段即失败）。置信度只用供应商真实返回值，未知为 `null`，不合成。`GET /meetings/{id}/evidence-metrics` 给出条目/片段/事实覆盖率等真实指标。
+- **ASR Provider 化**：`MINUTESTRACE_ASR_PROVIDER=dashscope|funasr|whisperx`（默认 dashscope 为已验证路径；funasr/whisperx 为本地适配器，未对真实部署验证，启用前须实测 CER/DER）。词级时间戳与片段置信度原样落库，无词级输出时为空，绝不按片段时长合成。
+- **说话人审核**：批量改名/合并生成新转写版本（旧证据不失效）；`GET /meetings/{id}/review-queue` 按低置信度/未命名说话人排审核队列，`POST /meetings/{id}/speaker-suggestions` 给出待人工确认的命名建议，模型建议不自动生效。
+
 ## 跨会议证据问答与集成（阶段 4）
 
 - **只索引已批准**：`POST /knowledge/ask`、`GET /knowledge/search` 只检索调用者可见会议的**最新已批准**纪要版本；草稿/待确认修订、他人会议、已被新版取代的旧批准版、证据片段无法在本会议内解析的条目都不进入索引。
@@ -129,20 +135,31 @@ npm run dev
 - **行动项导出**：`GET /action-items/export?format=csv|md|json&status=open|in_progress|done&meeting_id=` 导出可见范围内的行动项及证据原文（CSV 带 UTF-8 BOM 并做公式注入转义），可供飞书/钉钉/邮件系统导入派单；本服务不直接外发，外部派单需另行配置凭据并确认。
 - **MCP 工具接口**：`PYTHONPATH=backend MINUTESTRACE_MCP_TOKEN=<登录JWT> python -m app.mcp_server` 启动 stdio MCP 服务，只读工具 `search_approved_minutes` / `ask_approved_minutes` / `list_action_items` / `get_approved_minutes`，与 HTTP 相同的 JWT + 可见范围 + 已批准边界；无 Token 或 Token 失效时工具调用直接失败，不提供匿名模式。
 
+## 工程门禁与健康检查（阶段 5）
+
+- **PR CI**（`.github/workflows/ci.yml`，PR 与非 main 推送触发）：后端 ruff（pyflakes 门禁，配置见 `pyproject.toml`）+ 全量测试 + 覆盖率门禁（`fail_under` 只升不降）+ `pip-audit`；前端 `vue-tsc` 类型检查构建 + `npm audit --audit-level=high` + Playwright 浏览器回归（closure E2E）。
+- **安全扫描**（`.github/workflows/security-scan.yml`）：CodeQL（Python + JS/TS）与 gitleaks 密钥扫描，PR/main/每周定时触发。全部 workflow 的第三方 action 钉到完整 commit SHA（注释标注对应大版本），升级时同步改 SHA 与注释。
+- **健康检查**：Worker 每心跳周期写 `mt_worker_heartbeat`（独立线程，长任务不误报）。`GET /health` 为存活+数据库检查（DB 不通返回 503，Worker 状态在响应体 `worker: ok|stale|unknown` 中报告，本地无 Worker 开发/E2E 不受影响）；`GET /health/ready` 为就绪门禁，DB 正常且 Worker 心跳在 `MINUTESTRACE_WORKER_HEALTH_STALE_SECONDS`（默认 120 秒）内才返回 200。部署脚本与生产 workflow 均以 `/health/ready` 为激活门禁，Worker 死亡会触发部署失败/回滚，而不是 API 绿灯下任务无限排队。
+- **文档单一现状源**：功能与运维现状以本 README 为准；`openapi.yaml` 为接口契约；历史报告（`QUALITY_GATE_REPORT.md` 等）只作当时记录，结论已被后续阶段取代时以 README 与代码为准。
+
 ## GitHub 自动部署
 
 `.github/workflows/deploy-production.yml` 会在 `main` 分支推送后执行后端测试、前端构建，并通过 SSH 发布到 `/opt/minutestrace`。发布前保留当前 `current` 与 `web` 软链接，安装脚本或健康检查失败时恢复上一版本。
 
-仓库的 `production` Environment 需要配置 `PROD_HOST`、`PROD_PORT`、`PROD_USER`、`PROD_SSH_PRIVATE_KEY`、`PROD_KNOWN_HOSTS` 和 `PROD_APP_DIR`。生产服务健康检查为 `http://127.0.0.1:18119/health`，外部入口为 `/minutestrace/api/health`。
+仓库的 `production` Environment 需要配置 `PROD_HOST`、`PROD_PORT`、`PROD_USER`、`PROD_SSH_PRIVATE_KEY`、`PROD_KNOWN_HOSTS` 和 `PROD_APP_DIR`。生产服务就绪检查为 `http://127.0.0.1:18119/health/ready`（DB + Worker 心跳），外部存活入口为 `/minutestrace/api/health`。
 
 ## 验证命令
 
 ```powershell
+.venv\Scripts\python -m pip install -r backend\requirements-dev.txt
 $env:PYTHONPATH = "backend"
-.venv\Scripts\python -m pytest backend\tests -q
+.venv\Scripts\python -m ruff check backend\app backend\tests
+.venv\Scripts\python -m pytest backend\tests -q --cov=backend/app
+.venv\Scripts\python -m pip_audit -r backend\requirements.txt
 
 cd frontend
 npm run build
+npm audit --audit-level=high
 ```
 
 质量检查记录见 [`QUALITY_GATE_REPORT.md`](QUALITY_GATE_REPORT.md)。

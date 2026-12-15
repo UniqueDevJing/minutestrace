@@ -11,10 +11,30 @@ paths:
   /health:
     get:
       security: []
-      summary: Check service and database health
+      summary: Liveness plus database check; worker state reported in body
       responses:
         '200':
-          description: Healthy service
+          description: API and database reachable (worker may be stale/unknown)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Database unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+  /health/ready:
+    get:
+      security: []
+      summary: Readiness gate - database reachable and fresh worker heartbeat
+      responses:
+        '200':
+          description: Ready (database ok and worker heartbeat fresh)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Not ready (database error or worker stale/unknown)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Health' }
@@ -499,11 +519,15 @@ components:
   schemas:
     Health:
       type: object
-      required: [status, database, worker]
+      required: [status, database, worker, ready]
       properties:
-        status: { type: string, const: ok }
-        database: { type: string }
-        worker: { type: string }
+        status: { type: string, enum: [ok, error] }
+        service: { type: string }
+        environment: { type: string }
+        database: { type: string, enum: [ok, error] }
+        worker: { type: string, enum: [ok, stale, unknown] }
+        worker_last_seen_age_seconds: { type: [number, 'null'] }
+        ready: { type: boolean }
     LoginRequest:
       type: object
       required: [username, password]
