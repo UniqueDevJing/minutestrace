@@ -21,6 +21,15 @@ from sqlalchemy.orm import Session
 from .agent_graph import build_review_graph
 from .ai import QwenClient
 from .config import get_settings
+from .evidence import (
+    chunk_transcript,
+    compose_minutes_from_facts,
+    dedupe_facts,
+    enforce_owner_evidence,
+    evidence_metrics,
+    fallback_facts,
+    sanitize_facts,
+)
 from .database import SessionLocal, init_db
 from .models import AgentRun, AgentStep, AiCallLog, AiModelConfig, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, utcnow
 from .schemas import MinutesContent
@@ -436,30 +445,14 @@ def current_segments(db: Session, meeting_id: int) -> list[TranscriptSegment]:
 
 
 def fallback_minutes(segments: list[TranscriptSegment]) -> dict[str, Any]:
-    evidence = [segment.id for segment in segments]
-    text = "".join(segment.text for segment in segments)
-    decisions = []
-    actions = []
-    risks = []
-    questions = []
-    for segment in segments:
-        item = {"text": segment.text, "evidence_segment_ids": [segment.id]}
-        if any(word in segment.text for word in ("决定", "确认", "同意", "采用")):
-            decisions.append({**item, "needs_confirmation": False})
-        if any(word in segment.text for word in ("负责", "完成", "跟进", "提交")):
-            actions.append({**item, "owner": segment.speaker_name or "待确认", "due": "待确认"})
-        if any(word in segment.text for word in ("风险", "延期", "阻塞", "失败")):
-            risks.append(item)
-        if any(word in segment.text for word in ("待确认", "还需要", "尚未")):
-            questions.append(item)
-    return {
-        "summary": text[:180] or "会议转写已完成，等待人工补充摘要。",
-        "topics": [{"title": "会议讨论", "summary": text[:240], "evidence_segment_ids": evidence[:8]}],
-        "decisions": decisions,
-        "action_items": actions,
-        "open_questions": questions,
-        "risks": risks,
-    }
+    """Deterministic minutes via the same FRAME fact layer as the model path."""
+    transcript = [
+        {"id": item.id, "speaker": item.speaker_name or item.speaker_label,
+         "speaker_name": item.speaker_name, "text": item.text}
+        for item in segments
+    ]
+    known = {item.speaker_name for item in segments if item.speaker_name}
+    return compose_minutes_from_facts(fallback_facts(transcript, known), "会议")
 
 
 def _sanitize_minutes_evidence(content: dict[str, Any], valid_ids: set[int]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -493,26 +486,75 @@ def _sanitize_minutes_evidence(content: dict[str, Any], valid_ids: set[int]) -> 
 
 
 def minutes_job(db: Session, job: Job) -> None:
+    """FRAME pipeline: chunk -> atomic facts -> compose -> enforce -> metrics.
+
+    Long meetings are chunked for fact extraction (overlap de-duplicated);
+    composition sees only compact evidence-bound facts.  Provider failure on
+    any chunk falls back to deterministic extraction for that chunk and is
+    recorded in _meta instead of silently producing a partial document.
+    """
     meeting = db.get(Meeting, job.meeting_id)
     segments = current_segments(db, job.meeting_id)
     if not meeting or not segments:
         raise RuntimeError("请先完成会议转写")
+    participants = [str(name) for name in json_loads(meeting.participants_json, [])]
+    known_names = set(participants) | {item.speaker_name for item in segments if item.speaker_name}
     transcript = [
-        {"id": item.id, "start_ms": item.start_ms, "end_ms": item.end_ms, "speaker": item.speaker_name or item.speaker_label, "text": item.text}
+        {"id": item.id, "start_ms": item.start_ms, "end_ms": item.end_ms,
+         "speaker": item.speaker_name or item.speaker_label,
+         "speaker_name": item.speaker_name, "text": item.text}
         for item in segments
     ]
-    client = QwenClient(db, meeting.id)
-    generated = client.generate_minutes(transcript, meeting.title)
-    generation_source = "model" if generated is not None else "rules_fallback"
-    content = MinutesContent.model_validate(generated or fallback_minutes(segments)).model_dump(mode="json")
     valid_ids = {item.id for item in segments}
+    segments_by_id = {item["id"]: item for item in transcript}
+    client = QwenClient(db, meeting.id)
+    if not client.enabled:
+        client.last_call_status = "unavailable"
+        client.last_call_error = "未配置模型 API 密钥"
+    chunks = chunk_transcript(transcript, get_settings().minutes_chunk_chars)
+    facts: list[dict[str, Any]] = []
+    rejected_facts: list[dict[str, Any]] = []
+    model_chunks = fallback_chunks = 0
+    for chunk in chunks:
+        extracted = client.extract_facts(chunk, meeting.title) if client.enabled else None
+        if extracted is None:
+            extracted = fallback_facts(chunk, known_names)
+            fallback_chunks += 1
+        else:
+            model_chunks += 1
+        kept, rejected = sanitize_facts(extracted, valid_ids)
+        facts.extend(kept)
+        rejected_facts.extend(rejected)
+    facts = dedupe_facts(facts)
+    if not facts:
+        raise RuntimeError("转写中没有可提取的事实，无法生成纪要")
+    generated = client.compose_minutes(facts, meeting.title) if client.enabled else None
+    if generated is not None and model_chunks:
+        generation_source = "model" if not fallback_chunks else "mixed"
+    elif generated is not None:
+        generation_source = "mixed"
+    else:
+        generation_source = "rules_fallback"
+    content = MinutesContent.model_validate(
+        generated or compose_minutes_from_facts(facts, meeting.title)
+    ).model_dump(mode="json")
+    content["facts"] = facts
     content, invalid_evidence = _sanitize_minutes_evidence(content, valid_ids)
+    owner_changes = enforce_owner_evidence(content, segments_by_id)
+    metrics = evidence_metrics(content, valid_ids, valid_ids)
     content["_meta"] = {
         "transcript_version": segments[0].version,
         "generation_source": generation_source,
         "provider_status": client.last_call_status,
         "provider_error": client.last_call_error[:240] if client.last_call_error else "",
         "invalid_evidence_references": invalid_evidence,
+        "rejected_facts": rejected_facts,
+        "owner_rejections": owner_changes,
+        "chunks": len(chunks),
+        "model_chunks": model_chunks,
+        "fallback_chunks": fallback_chunks,
+        "fact_count": len(facts),
+        "evidence_metrics": metrics,
     }
     # Keep version numbers monotonic when more than one worker generates a
     # document for the same meeting at the same time (MySQL row lock; SQLite
@@ -535,6 +577,10 @@ def minutes_job(db: Session, job: Job) -> None:
         "generation_source": generation_source,
         "provider_status": client.last_call_status,
         "invalid_evidence_references": len(invalid_evidence),
+        "fact_count": len(facts),
+        "chunks": len(chunks),
+        "item_coverage": metrics["item_coverage"],
+        "segment_coverage": metrics["segment_coverage"],
     })
 
 

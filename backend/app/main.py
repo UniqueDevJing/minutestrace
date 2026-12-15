@@ -24,12 +24,14 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen import canvas
 import jwt
+from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .ai import QwenClient
 from .agent_graph import rule_issues
+from .evidence import PENDING, evidence_metrics
 from .database import SessionLocal, get_db, init_db
 from .models import (
     ActionItem,
@@ -55,6 +57,7 @@ from .schemas import (
     EmployeeUpdate,
     LoginRequest,
     MeetingCreate,
+    MinutesContent,
     MeetingUpdate,
     PromptTemplateCreate,
     RunDecision,
@@ -877,33 +880,96 @@ def speaker_suggestions(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
+    """Speaker name suggestions with honest confidence.
+
+    Confidence is never fabricated: without a provider it is the measured
+    share of the label's segments already carrying that name in the
+    transcript (1.0 only when every segment agrees); with no named evidence
+    the suggestion is 待确认 with confidence ``None`` (unknown), not a
+    participant-order guess dressed up as 0.72.
+    """
     meeting = authorize_meeting(db, meeting_id, user)
     participants = json_loads(meeting.participants_json, [])
     segments = current_segments(db, meeting_id)
     labels = list(dict.fromkeys(segment.speaker_label for segment in segments))
-    suggestions = []
+    ai_by_label: dict[str, dict[str, Any]] = {}
+    provider_status = "not_requested"
     if use_ai and segments:
         _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
         transcript = [
             {"id": item.id, "speaker": item.speaker_name or item.speaker_label, "text": item.text}
             for item in segments[:120]
         ]
-        suggestions = QwenClient(db, meeting_id).suggest_speakers(participants, transcript)
-    by_label = {item.get("speaker_label"): item for item in suggestions if isinstance(item, dict)}
+        client = QwenClient(db, meeting_id)
+        for item in client.suggest_speakers(participants, transcript):
+            if isinstance(item, dict) and item.get("speaker_label") in labels:
+                ai_by_label[str(item["speaker_label"])] = item
+        provider_status = client.last_call_status
     items = []
-    for index, label in enumerate(labels):
-        item = by_label.get(label, {})
-        suggested_name = item.get("suggested_name") if item.get("suggested_name") in participants else (participants[index] if index < len(participants) else "待确认")
-        items.append(
-            {
+    for label in labels:
+        own = [segment for segment in segments if segment.speaker_label == label]
+        named = [segment.speaker_name for segment in own if segment.speaker_name]
+        ai_item = ai_by_label.get(label)
+        if ai_item and ai_item.get("suggested_name") in participants:
+            confidence = ai_item.get("confidence")
+            items.append({
                 "speaker_label": label,
-                "suggested_name": suggested_name,
-                "confidence": float(item.get("confidence") or (0.72 if index < len(participants) else 0.0)),
-                "reason": str(item.get("reason") or ("按参会人顺序生成的初始建议" if not use_ai else "模型未提供可用建议")),
-                "source": "ai" if item else "fallback",
-            }
-        )
-    return {"items": items}
+                "suggested_name": ai_item["suggested_name"],
+                "confidence": max(0.0, min(1.0, float(confidence)))
+                if isinstance(confidence, (int, float)) else None,
+                "reason": str(ai_item.get("reason") or "模型建议，请人工确认"),
+                "source": "ai",
+                "segment_count": len(own),
+            })
+        elif named:
+            top = max(set(named), key=named.count)
+            items.append({
+                "speaker_label": label,
+                "suggested_name": top,
+                "confidence": round(named.count(top) / len(own), 4),
+                "reason": f"该标签 {len(own)} 个片段中 {named.count(top)} 个已标注为{top}",
+                "source": "transcript",
+                "segment_count": len(own),
+            })
+        else:
+            items.append({
+                "speaker_label": label,
+                "suggested_name": PENDING,
+                "confidence": None,
+                "reason": "转写中无姓名证据，无法判断" if not use_ai else "模型未提供可用建议",
+                "source": "none",
+                "segment_count": len(own),
+            })
+    return {"items": items, "provider_status": provider_status}
+
+
+@app.get("/meetings/{meeting_id}/evidence-metrics")
+def meeting_evidence_metrics(
+    meeting_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Evidence coverage of the latest minutes, computed live from storage."""
+    authorize_meeting(db, meeting_id, user)
+    version = db.scalar(
+        select(MinutesVersion)
+        .where(MinutesVersion.meeting_id == meeting_id)
+        .order_by(MinutesVersion.version.desc())
+        .limit(1)
+    )
+    if not version:
+        raise HTTPException(status_code=404, detail="请先生成会议纪要")
+    content = json_loads(version.content_json, {})
+    valid_ids = set(db.scalars(
+        select(TranscriptSegment.id).where(TranscriptSegment.meeting_id == meeting_id)
+    ))
+    current_ids = {segment.id for segment in current_segments(db, meeting_id)}
+    return {
+        "meeting_id": meeting_id,
+        "minutes_version": version.version,
+        "minutes_status": version.status,
+        "metrics": evidence_metrics(content, valid_ids, current_ids),
+    }
 
 
 @app.post("/meetings/{meeting_id}/minutes/generate", status_code=202)
@@ -1111,8 +1177,25 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
         # commit time instead of relying on the earlier Agent graph snapshot.
         # All transcript versions are retained, so evidence cited from an
         # older version still resolves; foreign-meeting IDs never do.
-        segment_ids = set(db.scalars(select(TranscriptSegment.id).where(TranscriptSegment.meeting_id == run.meeting_id)))
-        blocking_issues = [issue for issue in rule_issues(content, segment_ids) if issue.get("severity") == "high"]
+        try:
+            MinutesContent.model_validate(
+                {key: value for key, value in content.items() if not key.startswith("_")}
+            )
+        except ValidationError:
+            raise HTTPException(status_code=409, detail="候选修订不符合纪要 Schema，请先修订并重新确认")
+        all_segments = list(db.scalars(
+            select(TranscriptSegment).where(TranscriptSegment.meeting_id == run.meeting_id)
+        ))
+        segment_ids = {segment.id for segment in all_segments}
+        transcript_rows = [
+            {"id": segment.id, "speaker": segment.speaker_name or segment.speaker_label,
+             "speaker_name": segment.speaker_name, "text": segment.text}
+            for segment in all_segments
+        ]
+        blocking_issues = [
+            issue for issue in rule_issues(content, segment_ids, transcript_rows)
+            if issue.get("severity") == "high"
+        ]
         if blocking_issues:
             raise HTTPException(status_code=409, detail="候选修订仍含高风险问题，请先修订并重新确认")
         # Serialize version allocation per meeting on databases that support row

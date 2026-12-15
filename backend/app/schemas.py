@@ -69,6 +69,9 @@ class ActionItemContent(BaseModel):
     owner: str = Field(default="待确认", max_length=80)
     due: str = Field(default="待确认", max_length=80)
     evidence_segment_ids: list[int] = Field(default_factory=list)
+    # True when the owner/due could not be evidenced from the cited segments
+    # and was forced to 待确认 instead of being inferred.
+    needs_confirmation: bool = False
 
 
 class EvidenceItem(BaseModel):
@@ -76,10 +79,42 @@ class EvidenceItem(BaseModel):
     evidence_segment_ids: list[int] = Field(default_factory=list)
 
 
-class MinutesContent(BaseModel):
-    """The persisted minutes contract shared by providers, workers and exports."""
+class AtomicFact(BaseModel):
+    """FRAME fact layer: one atomic, evidence-bound statement.
 
-    model_config = ConfigDict(extra="ignore")
+    Minutes are composed from facts, never directly from raw transcript, so
+    every persisted claim can be traced to the segment(s) that support it.
+    ``segment_ids`` must be non-empty; membership in the meeting is enforced
+    deterministically after extraction (see app.evidence.sanitize_facts).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=2000)
+    kind: Literal["decision", "action", "risk", "question", "statement"]
+    segment_ids: list[int] = Field(min_length=1, max_length=20)
+    owner: str = Field(default="待确认", max_length=80)
+    due: str = Field(default="待确认", max_length=80)
+
+
+class FactsExtraction(BaseModel):
+    """Strict provider contract for per-chunk fact extraction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    facts: list[AtomicFact] = Field(max_length=200)
+
+
+class MinutesContent(BaseModel):
+    """The persisted minutes contract shared by providers, workers and exports.
+
+    ``extra="forbid"``: a provider/revision payload with unexpected fields
+    fails validation instead of silently persisting unreviewed structure.
+    Internal metadata lives under ``_meta`` in storage and is stripped
+    before validation.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=1, max_length=8000)
     topics: list[TopicItem]
@@ -87,6 +122,7 @@ class MinutesContent(BaseModel):
     action_items: list[ActionItemContent]
     open_questions: list[EvidenceItem]
     risks: list[EvidenceItem]
+    facts: list[AtomicFact] = Field(default_factory=list)
 
 
 class ReviewIssue(BaseModel):
