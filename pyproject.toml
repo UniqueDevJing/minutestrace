@@ -1,0 +1,21 @@
+# Engineering gates (stage 5). Deliberately incremental: the codebase has
+# long Chinese-comment lines and FastAPI Depends() defaults, so the lint
+# gate starts with pyflakes (real bugs: unused imports, undefined names)
+# plus syntax errors, and can widen rule-by-rule without a big-bang reformat.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 200
+
+[tool.ruff.lint]
+select = ["F", "E9"]
+
+[tool.coverage.run]
+source = ["backend/app"]
+omit = ["backend/app/mcp_server.py"]
+
+[tool.coverage.report]
+# Measured baseline is recorded in QUALITY_GATE_REPORT.md; the CI gate sits
+# a few points below it so coverage can only ratchet up.
+fail_under = 80  # measured 85.29% on 2026-12-15 (98 tests)
+show_missing = false

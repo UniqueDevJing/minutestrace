@@ -1,0 +1,5 @@
+# Development / CI-only tooling. Production installs requirements.txt only.
+-r requirements.txt
+ruff==0.17.7
+pytest-cov==7.1.0
+pip-audit==2.10.1

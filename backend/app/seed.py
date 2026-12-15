@@ -192,7 +192,7 @@ def _seed_meeting(db: Session, settings, owner: User, item: dict) -> Meeting:
     return meeting
 
 
-def seed(db: Session) -> None:
+def _seed_once(db: Session) -> None:
     settings = get_settings(); production = settings.environment.lower() in {"production", "prod"}
     demo = admin = None
     demo_enabled = (not production) or settings.public_demo
@@ -217,3 +217,17 @@ def seed(db: Session) -> None:
     if not demo_enabled or not demo: return
     for item in DEMO_MEETINGS: _seed_meeting(db, settings, demo, item)
     db.commit()
+
+
+def seed(db: Session) -> None:
+    """Seed with one retry: a concurrent starter may win the insert race."""
+    from sqlalchemy.exc import IntegrityError
+
+    for attempt in range(3):
+        try:
+            _seed_once(db)
+            return
+        except IntegrityError:
+            db.rollback()
+            if attempt == 2:
+                raise

@@ -84,11 +84,13 @@ systemctl enable --now minutestrace-api.service minutestrace-worker.service
 systemctl restart minutestrace-api.service minutestrace-worker.service
 systemctl reload nginx
 
-for attempt in $(seq 1 30); do
-  if curl -fsS http://127.0.0.1:18119/health >/dev/null; then
+# Readiness gates on DB + a fresh worker heartbeat, not just a live API
+# process: a dead worker must fail the deploy (and trigger rollback).
+for attempt in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:18119/health/ready >/dev/null; then
     exit 0
   fi
   sleep 1
 done
-systemctl --no-pager --full status minutestrace-api.service
+systemctl --no-pager --full status minutestrace-api.service minutestrace-worker.service
 exit 1

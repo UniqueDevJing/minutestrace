@@ -1,7 +1,5 @@
 import hashlib
 import hmac
-import json
-import mimetypes
 import os
 import re
 import socket
@@ -31,9 +29,8 @@ from .evidence import (
 )
 from .database import SessionLocal, init_db
 from .asr import get_asr_provider
-from .models import AgentRun, AgentStep, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, utcnow
+from .models import AgentRun, AgentStep, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, WorkerHeartbeat, utcnow
 from .schemas import MinutesContent
-from .seed import seed
 from .utils import digest_text, json_dumps, json_loads
 
 
@@ -752,11 +749,48 @@ def recover_stale_jobs(db: Session) -> int:
     return recovered
 
 
+
+def touch_worker_heartbeat(db: Session, worker_id: str | None = None) -> None:
+    """Upsert this worker's liveness row (read by /health/ready)."""
+    identity = worker_id or WORKER_ID
+    row = db.scalar(select(WorkerHeartbeat).where(WorkerHeartbeat.worker_id == identity))
+    if row is None:
+        row = WorkerHeartbeat(
+            worker_id=identity,
+            hostname=socket.gethostname(),
+            pid=os.getpid(),
+            started_at=utcnow(),
+            last_seen_at=utcnow(),
+        )
+        db.add(row)
+    else:
+        row.last_seen_at = utcnow()
+        row.pid = os.getpid()
+    db.commit()
+
+
+def _worker_heartbeat_loop(stop: threading.Event) -> None:
+    # Runs on its own thread so a long transcription job cannot make a
+    # healthy worker look dead to /health/ready.
+    interval = max(1.0, min(float(get_settings().worker_heartbeat_seconds), 30.0))
+    while not stop.wait(interval):
+        try:
+            with SessionLocal() as db:
+                touch_worker_heartbeat(db)
+        except Exception:
+            continue  # transient DB error; next tick retries
+
+
 def run_forever() -> None:
     init_db()
     with SessionLocal() as db:
-        seed(db)
+        # No seed() here: API lifespan owns seeding. API+Worker starting
+        # together on a fresh DB otherwise race the seed inserts and one
+        # process dies on a unique constraint (found in stage-5 smoke).
         recover_stale_jobs(db)
+        touch_worker_heartbeat(db)
+    stop_heartbeat = threading.Event()
+    threading.Thread(target=_worker_heartbeat_loop, args=(stop_heartbeat,), daemon=True).start()
     last_recovery = time.monotonic()
     while True:
         # Periodic recovery: a worker that dies mid-job must not strand the

@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     worker_stale_seconds: int = 180
     worker_heartbeat_seconds: int = 30
     worker_recovery_interval_seconds: int = 30
+    # /health/ready treats the worker as stale after this many seconds
+    # without a heartbeat row update (worker touches it every heartbeat tick).
+    worker_health_stale_seconds: int = 120
     job_max_attempts: int = 3
     asr_segment_minutes: int = 20
     # FRAME fact extraction chunk size (characters of transcript per call).
@@ -82,6 +85,8 @@ def validate_runtime_settings(settings: Settings) -> None:
         raise RuntimeError("Worker 心跳间隔必须小于租约时长，否则长任务会被误回收")
     if settings.worker_recovery_interval_seconds < 1:
         raise RuntimeError("Worker 周期恢复间隔至少 1 秒")
+    if settings.worker_health_stale_seconds < 30:
+        raise RuntimeError("MINUTESTRACE_WORKER_HEALTH_STALE_SECONDS 至少 30 秒，避免误报 Worker 失效")
     if not 1000 <= settings.minutes_chunk_chars <= 200000:
         raise RuntimeError("MINUTESTRACE_MINUTES_CHUNK_CHARS 必须在 1000..200000 之间")
     if settings.asr_provider.lower() not in {"dashscope", "funasr", "whisperx"}:

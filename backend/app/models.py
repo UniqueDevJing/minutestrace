@@ -225,3 +225,21 @@ class EmployeeProfile(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("mt_user.id"), index=True)
     department_id: Mapped[int | None] = mapped_column(ForeignKey("mt_department.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(120), default="")
+
+
+class WorkerHeartbeat(Base):
+    """Liveness record written periodically by each worker process.
+
+    /health/ready reads the freshest row: a worker that died (or never
+    started) is visible as stale/unknown instead of jobs silently queueing
+    forever behind a green API health check.
+    """
+
+    __tablename__ = "mt_worker_heartbeat"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    worker_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    hostname: Mapped[str] = mapped_column(String(128), default="")
+    pid: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False, index=True)
