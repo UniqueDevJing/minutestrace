@@ -116,7 +116,7 @@ def _ensure_demo_asset(settings, db: Session, meeting: Meeting, file_name: str, 
 def _content(item: dict, segment_ids: list[int], segments: list[TranscriptSegment] | None = None) -> dict:
     evidence = lambda indexes: [segment_ids[index] for index in indexes if index < len(segment_ids)]
     content = {
-        "summary": item["summary"],
+        "summary": item["summary"], "summary_evidence_segment_ids": segment_ids[:3],
         "topics": [{"title": title, "summary": summary, "evidence_segment_ids": evidence(indexes)} for title, summary, indexes in item["topics"]],
         "decisions": [{"text": text, "evidence_segment_ids": evidence(indexes), "needs_confirmation": False} for text, indexes in item["decisions"]],
         "action_items": [{"text": text, "owner": owner, "due": due, "evidence_segment_ids": evidence(indexes)} for text, owner, due, indexes in item["actions"]],
@@ -196,6 +196,12 @@ def _seed_once(db: Session) -> None:
     settings = get_settings(); production = settings.environment.lower() in {"production", "prod"}
     demo = admin = None
     demo_enabled = (not production) or settings.public_demo
+    if not demo_enabled:
+        # Closing public demo must revoke previously seeded public accounts.
+        for name in ("demo", "admin"):
+            existing = db.scalar(select(User).where(User.username == name))
+            if existing:
+                existing.enabled = False
     if demo_enabled:
         demo = _get_or_create_user(db, "demo", "演示成员", "employee", settings.demo_password)
         admin = _get_or_create_user(db, "admin", "系统管理员", "admin", settings.admin_password or settings.demo_password)

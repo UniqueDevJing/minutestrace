@@ -78,6 +78,7 @@ from .worker import create_job, create_transcript_version, current_segments, sig
 
 settings = get_settings()
 _used_review_tickets: set[str] = set()
+_DUMMY_HASH = hash_password("dummy-password-for-timing")
 
 # --- Rate limiting / quotas (stage 0) -------------------------------------
 # In-process sliding windows. The deployment runs a single API worker
@@ -117,13 +118,19 @@ def _login_failure_key(request: Request, username: str) -> str:
     return f"login:{client}:{username.lower()}"
 
 
+def _login_keys(request, username):
+    client = request.client.host if request.client else "unknown"
+    return [_login_failure_key(request, username), f"login-ip:{client}"]
+
+
 def _check_login_not_locked(request: Request, username: str) -> None:
     limit = settings.login_failure_limit_per_minute
     if limit <= 0:
         return
     now = time.monotonic()
     with _rate_lock:
-        bucket = _prune_bucket(_login_failure_key(request, username), 60.0, now)
+        # Global per-IP bucket: rotating usernames/XFF cannot reset the limit.
+        bucket = max((_prune_bucket(k, 60.0, now) for k in _login_keys(request, username)), key=len)
         if len(bucket) >= limit:
             retry_after = max(1, int(60.0 - (now - bucket[0])) + 1)
             raise HTTPException(
@@ -134,8 +141,12 @@ def _check_login_not_locked(request: Request, username: str) -> None:
 
 
 def _record_login_failure(request: Request, username: str) -> None:
+    now = time.monotonic()
     with _rate_lock:
-        _prune_bucket(_login_failure_key(request, username), 60.0, time.monotonic()).append(time.monotonic())
+        for key in _login_keys(request, username):
+            _prune_bucket(key, 60.0, now).append(now)
+        for key in [k for k, v in _rate_buckets.items() if not v]:
+            _rate_buckets.pop(key, None)
 
 
 def _clear_login_failures(request: Request, username: str) -> None:
@@ -502,7 +513,9 @@ def health_ready(db: Session = Depends(get_db)) -> JSONResponse:
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     _check_login_not_locked(request, payload.username)
     user = db.scalar(select(User).where(User.username == payload.username))
-    if not user or not user.enabled or not verify_password(payload.password, user.password_hash):
+    # Dummy hash keeps timing uniform for unknown/disabled users (no enumeration).
+    password_ok = verify_password(payload.password, user.password_hash if user else _DUMMY_HASH)
+    if not user or not user.enabled or not password_ok:
         _record_login_failure(request, payload.username)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号或密码错误")
     _clear_login_failures(request, payload.username)
@@ -764,13 +777,21 @@ def update_meeting(meeting_id: int, payload: MeetingUpdate, db: Session = Depend
 
 @app.post("/meetings/{meeting_id}/assets", status_code=201)
 async def upload_asset(
+    request: Request,
     meeting_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
     _rate_limit(f"upload:{user.id}", settings.upload_rate_limit_per_minute)
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > settings.max_upload_bytes + 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"文件不能超过 {settings.upload_limit_mb} MB")
+    if settings.max_total_upload_mb_per_owner > 0:
+        used = db.scalar(select(func.coalesce(func.sum(MeetingAsset.size_bytes), 0)).join(Meeting, Meeting.id == MeetingAsset.meeting_id).where(Meeting.owner_id == meeting.owner_id)) or 0
+        if used >= settings.max_total_upload_mb_per_owner * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="上传总配额已用完")
     safe_name = Path(file.filename or "upload.bin").name
     extension = Path(safe_name).suffix.lower()
     allowed = _ALLOWED_UPLOAD_TYPES.get(extension)
@@ -1228,6 +1249,8 @@ def queue_review(meeting_id: int, db: Session = Depends(get_db), user: User = De
     version = db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting_id).order_by(MinutesVersion.version.desc()).limit(1))
     if not version:
         raise HTTPException(status_code=422, detail="请先生成会议纪要")
+    if version.status == "approved":
+        raise HTTPException(status_code=409, detail="最新纪要已批准，不能重复审校覆盖")
     active = db.scalar(select(AgentRun).where(AgentRun.meeting_id == meeting_id, AgentRun.status.in_(["queued", "running", "waiting_human"])).order_by(AgentRun.created_at.desc()).limit(1))
     if active:
         return run_dict(db, active)
@@ -1357,6 +1380,10 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
             raise HTTPException(status_code=409, detail="审校状态已被其他操作更新")
         db.refresh(run)
     elif action == "approve":
+        latest_id = db.scalar(select(MinutesVersion.id).where(MinutesVersion.meeting_id == run.meeting_id).order_by(MinutesVersion.version.desc()).limit(1))
+        source0 = db.get(MinutesVersion, run.minutes_version_id)
+        if latest_id != run.minutes_version_id or (source0 and source0.status == "approved"):
+            raise HTTPException(status_code=409, detail="审校基于陈旧版本，已有更新纪要，请重新发起审校")
         if run.status != "waiting_human":
             raise HTTPException(status_code=409, detail="审校尚未进入人工确认")
         claimed = db.execute(
@@ -1392,7 +1419,8 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
             issue for issue in rule_issues(content, segment_ids, transcript_rows)
             if issue.get("severity") == "high"
         ]
-        if blocking_issues:
+        stored_high = [i for i in json_loads(run.issues_json, []) if isinstance(i, dict) and i.get("severity") == "high" and i.get("field") != "_model_review"]
+        if blocking_issues or stored_high:
             raise HTTPException(status_code=409, detail="候选修订仍含高风险问题，请先修订并重新确认")
         # Serialize version allocation per meeting on databases that support row
         # locks.  Without this, two independent review runs can both choose the
