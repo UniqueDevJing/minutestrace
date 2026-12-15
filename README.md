@@ -121,6 +121,14 @@ npm run dev
 - **唯一约束与迁移**：纪要版本 `(meeting_id, version)`、转写片段 `(meeting_id, version, ordinal)`、Agent 步骤 `(run_id, sequence)` 均有唯一约束。启动时幂等迁移会给现有库补列/补索引并记录 `mt_schema_version`；若存量数据已有重复行，启动会 fail-closed 并提示先备份清理。当前迁移只做加列/加索引，未引入 Alembic（需要降级/数据改写时再引入，避免双轨）。
 - **备份**：部署前与日常定时运行 `deploy/backup.sh`（MySQL dump + 上传目录打包，默认保留 14 天）；恢复命令见脚本头注释。未做过恢复演练的备份不算备份，首次部署本版本前应在隔离库演练一次恢复。
 
+## 跨会议证据问答与集成（阶段 4）
+
+- **只索引已批准**：`POST /knowledge/ask`、`GET /knowledge/search` 只检索调用者可见会议的**最新已批准**纪要版本；草稿/待确认修订、他人会议、已被新版取代的旧批准版、证据片段无法在本会议内解析的条目都不进入索引。
+- **强制引用、无证据拒答**：回答为抽取式（逐字引用已批准条目，不做 LLM 改写），每条结论带结构化引用（会议、纪要版本、说话人、时间戳、片段 ID、证据原文与哈希）；检索无命中时返回 `refused: true` 且引用为空，不猜测。检索为中文二元组 + 拉丁词的 BM25 词法检索——当前部署未配置向量供应商，不伪装语义搜索；后续接真实向量索引时只替换语料构建层，批准/引用契约不变。
+- **导出带证据原文**：`GET /meetings/{id}/export?format=docx|pdf|md` 每条结论后附「证据原文｜说话人 时间戳 片段#ID：原文」，证据丢失时显式标注请人工复核；仍要求最新版本已批准。
+- **行动项导出**：`GET /action-items/export?format=csv|md|json&status=open|in_progress|done&meeting_id=` 导出可见范围内的行动项及证据原文（CSV 带 UTF-8 BOM 并做公式注入转义），可供飞书/钉钉/邮件系统导入派单；本服务不直接外发，外部派单需另行配置凭据并确认。
+- **MCP 工具接口**：`PYTHONPATH=backend MINUTESTRACE_MCP_TOKEN=<登录JWT> python -m app.mcp_server` 启动 stdio MCP 服务，只读工具 `search_approved_minutes` / `ask_approved_minutes` / `list_action_items` / `get_approved_minutes`，与 HTTP 相同的 JWT + 可见范围 + 已批准边界；无 Token 或 Token 失效时工具调用直接失败，不提供匿名模式。
+
 ## GitHub 自动部署
 
 `.github/workflows/deploy-production.yml` 会在 `main` 分支推送后执行后端测试、前端构建，并通过 SSH 发布到 `/opt/minutestrace`。发布前保留当前 `current` 与 `web` 软链接，安装脚本或健康检查失败时恢复上一版本。

@@ -37,7 +37,7 @@ async function review() {
   }
 }
 
-async function exportFile(format: 'docx' | 'pdf') {
+async function exportFile(format: 'docx' | 'pdf' | 'md') {
   try {
     await downloadExport(id, format)
   } catch (exception: any) {
@@ -82,6 +82,7 @@ onMounted(load)
       <div style="display:flex;gap:9px;flex-wrap:wrap">
         <button class="button" :disabled="!minutes" @click="exportFile('docx')"><Download :size="16" />Word</button>
         <button class="button" :disabled="!minutes" @click="exportFile('pdf')"><Download :size="16" />PDF</button>
+        <button class="button" :disabled="!minutes" @click="exportFile('md')"><Download :size="16" />Markdown（含证据原文）</button>
       </div>
     </section>
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import json
@@ -32,6 +33,7 @@ from .config import get_settings
 from .ai import QwenClient
 from .agent_graph import rule_issues
 from .evidence import PENDING, evidence_metrics
+from .knowledge import ask_approved, format_timestamp, search_approved
 from .database import SessionLocal, get_db, init_db
 from .models import (
     ActionItem,
@@ -55,6 +57,7 @@ from .schemas import (
     DepartmentCreate,
     EmployeeCreate,
     EmployeeUpdate,
+    KnowledgeAsk,
     LoginRequest,
     MeetingCreate,
     MinutesContent,
@@ -1367,25 +1370,239 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
     return run_dict(db, run)
 
 
-def export_content(content: dict[str, Any]) -> list[tuple[str, list[str]]]:
-    sections: list[tuple[str, list[str]]] = [("会议摘要", [content.get("summary") or "暂无摘要"])]
+# --- Stage 4: cross-meeting evidence knowledge + exports -------------------
+
+@app.post("/knowledge/ask")
+def knowledge_ask(payload: KnowledgeAsk, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Answer only from latest approved minutes, with forced citations.
+
+    No evidence above the relevance floor -> ``refused: true`` and no
+    citations; the API never fabricates an answer from drafts.
+    """
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
+    return ask_approved(db, user, payload.question.strip(), limit=payload.limit)
+
+
+@app.get("/knowledge/search")
+def knowledge_search(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=5, ge=1, le=20),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
+    return {
+        "query": q,
+        "scope": "latest approved minutes of visible meetings only",
+        "hits": search_approved(db, user, q.strip(), limit=limit),
+    }
+
+
+def _csv_safe(value: Any) -> str:
+    """Neutralise spreadsheet formula injection in exported cells."""
+    text = "" if value is None else str(value)
+    if text[:1] in {"=", "+", "-", "@", "\t", "\r"}:
+        return "'" + text
+    return text
+
+
+def action_item_export_rows(
+    db: Session,
+    user: User,
+    *,
+    status_filter: str | None = None,
+    meeting_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Visible action items with resolved evidence quotes (for export/MCP).
+
+    ActionItem rows are only created when a review is approved (plus seed
+    demo data), so this export cannot leak unapproved action items.
+    """
+    statement = (
+        select(ActionItem, Meeting)
+        .join(Meeting, Meeting.id == ActionItem.meeting_id)
+        .order_by(Meeting.starts_at.desc(), ActionItem.id)
+    )
+    if user.role != "admin":
+        statement = statement.where(Meeting.owner_id == user.id)
+    if status_filter:
+        statement = statement.where(ActionItem.status == status_filter)
+    if meeting_id is not None:
+        authorize_meeting(db, meeting_id, user)
+        statement = statement.where(ActionItem.meeting_id == meeting_id)
+    pairs = list(db.execute(statement))
+    segment_ids: set[int] = set()
+    for item, _meeting in pairs:
+        for value in json_loads(item.evidence_json, []):
+            try:
+                segment_ids.add(int(value))
+            except (TypeError, ValueError):
+                continue
+    segments = {}
+    if segment_ids:
+        segments = {
+            segment.id: segment
+            for segment in db.scalars(
+                select(TranscriptSegment).where(TranscriptSegment.id.in_(segment_ids))
+            )
+        }
+    rows: list[dict[str, Any]] = []
+    for item, meeting in pairs:
+        evidence = []
+        for value in json_loads(item.evidence_json, []):
+            try:
+                segment = segments.get(int(value))
+            except (TypeError, ValueError):
+                segment = None
+            # Evidence must belong to the same meeting; foreign IDs are
+            # dropped rather than quoted across the ownership boundary.
+            if segment is not None and segment.meeting_id == meeting.id:
+                evidence.append(
+                    {
+                        "segment_id": segment.id,
+                        "speaker": segment.speaker_name or segment.speaker_label,
+                        "timestamp": format_timestamp(segment.start_ms),
+                        "quote": segment.text,
+                    }
+                )
+        rows.append(
+            {
+                "id": item.id,
+                "meeting_id": meeting.id,
+                "meeting_title": meeting.title,
+                "meeting_starts_at": iso(meeting.starts_at),
+                "title": item.title,
+                "owner_name": item.owner_name,
+                "due_text": item.due_text,
+                "status": item.status,
+                "minutes_version_id": item.minutes_version_id,
+                "evidence": evidence,
+            }
+        )
+    return rows
+
+
+@app.get("/action-items/export")
+def export_action_items(
+    format: str = Query(default="csv", pattern="^(csv|md|json)$"),
+    status: str | None = Query(default=None, pattern="^(open|in_progress|done)$"),
+    meeting_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> Response:
+    """Export visible action items (CSV/Markdown/JSON) with evidence quotes.
+
+    This is the integration seam for Feishu/DingTalk/mail dispatch: those
+    systems import the CSV/JSON; no external send happens without separate
+    credentials and approval.
+    """
+    rows = action_item_export_rows(db, user, status_filter=status, meeting_id=meeting_id)
+    filename = quote("行动项导出")
+    if format == "json":
+        body = json.dumps({"items": rows}, ensure_ascii=False, indent=2)
+        return Response(
+            body,
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}.json"},
+        )
+    if format == "md":
+        lines = ["# 行动项导出", ""]
+        for row in rows:
+            lines.append(
+                f"- [{row['status']}] {row['title']}（会议：《{row['meeting_title']}》；"
+                f"负责人：{row['owner_name']}；截止：{row['due_text']}）"
+            )
+            for evidence in row["evidence"]:
+                lines.append(
+                    f"  > 证据原文｜{evidence['speaker']} {evidence['timestamp']} "
+                    f"片段#{evidence['segment_id']}：{evidence['quote']}"
+                )
+        if not rows:
+            lines.append("暂无行动项。")
+        return Response(
+            "\n".join(lines) + "\n",
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}.md"},
+        )
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["行动项ID", "会议ID", "会议标题", "会议时间", "行动项", "负责人", "截止", "状态", "证据原文"])
+    for row in rows:
+        quotes = "；".join(
+            f"{e['speaker']} {e['timestamp']} 片段#{e['segment_id']}：{e['quote']}"
+            for e in row["evidence"]
+        )
+        writer.writerow(
+            [
+                row["id"],
+                row["meeting_id"],
+                _csv_safe(row["meeting_title"]),
+                row["meeting_starts_at"] or "",
+                _csv_safe(row["title"]),
+                _csv_safe(row["owner_name"]),
+                _csv_safe(row["due_text"]),
+                row["status"],
+                _csv_safe(quotes),
+            ]
+        )
+    # BOM so Excel opens the Chinese CSV as UTF-8 instead of mojibake.
+    return Response(
+        "\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}.csv"},
+    )
+
+
+def export_content(
+    content: dict[str, Any],
+    segments_by_id: dict[int, TranscriptSegment] | None = None,
+) -> list[tuple[str, list[tuple[str, bool]]]]:
+    """Sections of (text, is_evidence_quote) rows.
+
+    Stage 4: every item is followed by its evidence *original text*
+    (speaker + timestamp + verbatim quote), not just segment IDs, so an
+    exported document stays auditable outside the system. Evidence IDs that
+    do not resolve are flagged explicitly instead of silently dropped.
+    """
+    segments_by_id = segments_by_id or {}
+    sections: list[tuple[str, list[tuple[str, bool]]]] = [
+        ("会议摘要", [(content.get("summary") or "暂无摘要", False)])
+    ]
     mapping = (("议题", "topics"), ("会议决策", "decisions"), ("行动项", "action_items"), ("待确认", "open_questions"), ("风险", "risks"))
     for title, field in mapping:
-        rows = []
+        rows: list[tuple[str, bool]] = []
         for item in content.get(field) or []:
             text = item.get("text") or item.get("title") or item.get("summary") or ""
+            if field == "topics" and item.get("title") and item.get("summary"):
+                text = f"{item['title']}：{item['summary']}"
             if field == "action_items":
                 text += f"（负责人：{item.get('owner') or '待确认'}；截止：{item.get('due') or '待确认'}）"
             evidence = item.get("evidence_segment_ids") or []
             if evidence:
                 text += f" [证据片段：{', '.join(map(str, evidence))}]"
-            rows.append(text)
-        sections.append((title, rows or ["暂无"]))
+            rows.append((text, False))
+            for value in evidence:
+                try:
+                    segment = segments_by_id.get(int(value))
+                except (TypeError, ValueError):
+                    segment = None
+                if segment is None:
+                    rows.append((f"证据原文｜片段#{value} 已不存在，请人工复核", True))
+                else:
+                    speaker = segment.speaker_name or segment.speaker_label
+                    rows.append(
+                        (
+                            f"证据原文｜{speaker} {format_timestamp(segment.start_ms)} "
+                            f"片段#{segment.id}：{segment.text}",
+                            True,
+                        )
+                    )
+        sections.append((title, rows or [("暂无", False)]))
     return sections
 
 
 @app.get("/meetings/{meeting_id}/export")
-def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern="^(docx|pdf)$"), db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
+def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern="^(docx|pdf|md)$"), db: Session = Depends(get_db), user: User = Depends(current_user)) -> Response:
     meeting = authorize_meeting(db, meeting_id, user)
     version = db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting_id).order_by(MinutesVersion.version.desc()).limit(1))
     if not version:
@@ -1393,17 +1610,45 @@ def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern=
     # 最新版本必须完成审批，避免导出未确认内容或静默回退到过时结论。
     if version.status != "approved":
         raise HTTPException(status_code=409, detail="最新纪要尚未审批，暂不能正式导出")
-    sections = export_content(json_loads(version.content_json, {}))
-    safe_title = "".join(char for char in meeting.title if char not in '\\/:*?\"<>|')[:60] or "会议纪要"
+    segments_by_id = {
+        segment.id: segment
+        for segment in db.scalars(
+            select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id)
+        )
+    }
+    sections = export_content(json_loads(version.content_json, {}), segments_by_id)
+    safe_title = "".join(char for char in meeting.title if char not in '\\/:*?"<>|')[:60] or "会议纪要"
     encoded_title = quote(f"{safe_title}-V{version.version}")
+    if format == "md":
+        lines = [
+            f"# {meeting.title}",
+            "",
+            f"会议时间：{meeting.starts_at:%Y-%m-%d %H:%M}    纪要版本：V{version.version}（已批准）",
+            "",
+        ]
+        for title, rows in sections:
+            lines.append(f"## {title}")
+            lines.append("")
+            for text, is_quote in rows:
+                lines.append(f"> {text}" if is_quote else f"- {text}")
+            lines.append("")
+        return Response(
+            "\n".join(lines),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}.md"},
+        )
     if format == "docx":
         document = Document()
         document.add_heading(meeting.title, 0)
-        document.add_paragraph(f"会议时间：{meeting.starts_at:%Y-%m-%d %H:%M}    纪要版本：V{version.version}")
+        document.add_paragraph(f"会议时间：{meeting.starts_at:%Y-%m-%d %H:%M}    纪要版本：V{version.version}（已批准，含证据原文）")
         for title, rows in sections:
             document.add_heading(title, level=1)
-            for row in rows:
-                document.add_paragraph(row, style="List Bullet" if len(rows) > 1 else None)
+            for text, is_quote in rows:
+                if is_quote:
+                    paragraph = document.add_paragraph(style="Intense Quote")
+                    paragraph.add_run(text)
+                else:
+                    document.add_paragraph(text, style="List Bullet" if len(rows) > 1 else None)
         buffer = io.BytesIO()
         document.save(buffer)
         return Response(buffer.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}.docx"})
@@ -1416,19 +1661,21 @@ def export_minutes(meeting_id: int, format: str = Query(default="docx", pattern=
     pdf.drawString(48, y, meeting.title[:34])
     y -= 34
     pdf.setFont("STSong-Light", 10)
-    pdf.drawString(48, y, f"会议时间：{meeting.starts_at:%Y-%m-%d %H:%M}    纪要版本：V{version.version}")
+    pdf.drawString(48, y, f"会议时间：{meeting.starts_at:%Y-%m-%d %H:%M}    纪要版本：V{version.version}（已批准，含证据原文）")
     for title, rows in sections:
         y -= 28
         if y < 72:
             pdf.showPage(); y = height - 52
         pdf.setFont("STSong-Light", 14); pdf.drawString(48, y, title)
         pdf.setFont("STSong-Light", 10)
-        for row in rows:
-            for start in range(0, len(row), 46):
+        for text, is_quote in rows:
+            indent = 70 if is_quote else 58
+            chunk = 44 if is_quote else 46
+            for start in range(0, len(text), chunk):
                 y -= 18
                 if y < 52:
                     pdf.showPage(); y = height - 52; pdf.setFont("STSong-Light", 10)
-                pdf.drawString(58, y, row[start:start + 46])
+                pdf.drawString(indent, y, text[start:start + chunk])
     pdf.save()
     return Response(buffer.getvalue(), media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_title}.pdf"})
 
