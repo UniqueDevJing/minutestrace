@@ -55,7 +55,9 @@ _MIGRATION_COLUMNS: dict[str, dict[str, str]] = {
         "version": "INTEGER NOT NULL DEFAULT 1",
         "is_current": "BOOLEAN NOT NULL DEFAULT 1",
         "source_asset_id": "INTEGER NULL",
-        "words_json": "TEXT NOT NULL DEFAULT '[]'",
+        # words_json is handled separately below: MySQL forbids DEFAULT on
+        # TEXT columns (error 1101), so it is added nullable, backfilled,
+        # then tightened to NOT NULL on MySQL.
         "confidence": "FLOAT NULL",
     },
 }
@@ -81,6 +83,18 @@ def apply_migrations(bind) -> None:
             for name, definition in columns.items():
                 if name not in existing:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))
+        if "mt_transcript_segment" in tables:
+            existing = {c["name"] for c in inspector.get_columns("mt_transcript_segment")}
+            if "words_json" not in existing:
+                connection.execute(text(
+                    "ALTER TABLE mt_transcript_segment ADD COLUMN words_json TEXT NULL"))
+            connection.execute(text(
+                "UPDATE mt_transcript_segment SET words_json = '[]' "
+                "WHERE words_json IS NULL"))
+            if bind.dialect.name == "mysql":
+                connection.execute(text(
+                    "ALTER TABLE mt_transcript_segment "
+                    "MODIFY words_json TEXT NOT NULL"))
         # Refresh after DDL so index checks see the new columns.
         inspector = inspect(bind)
         for index_name, table, columns in _MIGRATION_UNIQUE_INDEXES:

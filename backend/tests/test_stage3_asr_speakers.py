@@ -195,3 +195,28 @@ def test_migration_adds_word_columns_to_legacy_table(tmp_path):
         row = connection.execute(text(
             "SELECT words_json, confidence FROM mt_transcript_segment WHERE id=1")).one()
     assert row[0] == "[]" and row[1] is None
+
+
+def test_migration_backfills_null_words_json(tmp_path):
+    """MySQL forbids DEFAULT on TEXT (1101): column is added nullable,
+    backfilled, then tightened. A pre-existing nullable column with NULL
+    rows (partial/legacy state) must be backfilled idempotently."""
+    from sqlalchemy import create_engine, text
+    from app.database import _MIGRATION_COLUMNS, apply_migrations
+
+    assert "words_json" not in _MIGRATION_COLUMNS["mt_transcript_segment"]
+    engine = create_engine(f"sqlite:///{tmp_path}/legacy2.db")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE mt_transcript_segment (id INTEGER PRIMARY KEY, meeting_id INTEGER,"
+            " ordinal INTEGER, start_ms INTEGER, end_ms INTEGER, text TEXT, words_json TEXT)"))
+        connection.execute(text(
+            "INSERT INTO mt_transcript_segment VALUES (1, 1, 1, 0, 1000, '旧片段', NULL)"))
+        connection.execute(text(
+            "INSERT INTO mt_transcript_segment VALUES (2, 1, 2, 1000, 2000, '新片段', '[1]')"))
+    apply_migrations(engine)
+    apply_migrations(engine)  # idempotent
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT words_json FROM mt_transcript_segment ORDER BY id")).fetchall()
+    assert [row[0] for row in rows] == ["[]", "[1]"]
