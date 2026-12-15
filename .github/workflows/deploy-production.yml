@@ -1,8 +1,7 @@
 name: MinutesTrace production deploy
 
+# 手动部署：生产已迁移至 CareNexus 服务器手动部署，旧服务器自动部署已停用
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
