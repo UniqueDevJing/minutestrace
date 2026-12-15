@@ -22,6 +22,7 @@ from .evidence import (
     chunk_transcript,
     compose_minutes_from_facts,
     dedupe_facts,
+    enforce_due_evidence,
     enforce_owner_evidence,
     evidence_metrics,
     fallback_facts,
@@ -472,7 +473,7 @@ def minutes_job(db: Session, job: Job) -> None:
             fallback_chunks += 1
         else:
             model_chunks += 1
-        kept, rejected = sanitize_facts(extracted, valid_ids)
+        kept, rejected = sanitize_facts(extracted, valid_ids, segments_by_id)
         facts.extend(kept)
         rejected_facts.extend(rejected)
     facts = dedupe_facts(facts)
@@ -491,6 +492,7 @@ def minutes_job(db: Session, job: Job) -> None:
     content["facts"] = facts
     content, invalid_evidence = _sanitize_minutes_evidence(content, valid_ids)
     owner_changes = enforce_owner_evidence(content, segments_by_id)
+    enforce_due_evidence(content, segments_by_id)
     metrics = evidence_metrics(content, valid_ids, valid_ids)
     content["_meta"] = {
         "transcript_version": segments[0].version,
@@ -553,8 +555,11 @@ def review_job(db: Session, job: Job) -> None:
         "current_round": run.current_round,
         "max_rounds": run.max_rounds,
     }
-    run.status = "running"
+    claimed = db.execute(update(AgentRun).where(AgentRun.id == run.id, AgentRun.status.in_(["queued", "running"]), AgentRun.cancel_requested.is_(False)).values(status="running"))
     db.commit()
+    if claimed.rowcount != 1:
+        db.execute(update(AgentRun).where(AgentRun.id == run.id).values(status="cancelled"))
+        job.status = "cancelled"; db.commit(); return
     graph = build_review_graph(QwenClient(db, run.meeting_id))
     sequence = db.scalar(select(func.max(AgentStep.sequence)).where(AgentStep.run_id == run.id)) or 0
     for update_event in graph.stream(state, stream_mode="updates"):
@@ -583,7 +588,13 @@ def review_job(db: Session, job: Job) -> None:
                 )
             )
             db.commit()
-    run.status = "waiting_human"
+    db.refresh(run)
+    if run.cancel_requested:
+        run.status = "cancelled"; job.status = "cancelled"; db.commit(); return
+    claimed = db.execute(update(AgentRun).where(AgentRun.id == run.id, AgentRun.status == "running", AgentRun.cancel_requested.is_(False)).values(status="waiting_human"))
+    if claimed.rowcount != 1:
+        db.rollback(); db.refresh(run); run.status = "cancelled"; job.status = "cancelled"; db.commit(); return
+    db.refresh(run)
     job.progress = 100
     job.result_json = json_dumps({"run_id": run.id, "score": run.score})
 

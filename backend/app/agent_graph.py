@@ -6,7 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from .ai import QwenClient
-from .evidence import PENDING, enforce_owner_evidence, owner_is_evidenced
+from .evidence import PENDING, _text_supported, due_is_evidenced, enforce_due_evidence, enforce_owner_evidence, owner_is_evidenced
 from .schemas import MinutesContent
 
 
@@ -62,10 +62,21 @@ def rule_issues(
             issues.append({"field": "action_items", "index": index, "severity": "medium", "message": "行动项负责人待确认"})
         if not item.get("due"):
             issues.append({"field": "action_items", "index": index, "severity": "medium", "message": "行动项缺少截止时间"})
+        elif segments_by_id and item["due"] != PENDING and not due_is_evidenced(str(item["due"]), list(item.get("evidence_segment_ids") or []), segments_by_id):
+            issues.append({"field": "action_items", "index": index, "severity": "high", "message": "截止时间无转写证据支持（疑似伪造），应标待确认"})
     for index, fact in enumerate(minutes.get("facts") or []):
         ids = [value for value in fact.get("segment_ids") or [] if value in valid_segment_ids]
         if not ids:
             issues.append({"field": "facts", "index": index, "severity": "high", "message": "原子事实缺少可追溯的转写证据"})
+    if segments_by_id:
+        for field in ("decisions", "action_items", "open_questions", "risks"):
+            for index, item in enumerate(minutes.get(field) or []):
+                ids=[v for v in item.get("evidence_segment_ids") or [] if v in segments_by_id]
+                if ids and not _text_supported(str(item.get("text") or ""), [str(segments_by_id[i].get("text") or "") for i in ids]):
+                    issues.append({"field": field, "index": index, "severity": "high", "message": "结论与引用片段语义不匹配（证据不支持）"})
+        summary_ids=[v for v in minutes.get("summary_evidence_segment_ids") or [] if v in valid_segment_ids] or [v for topic in minutes.get("topics") or [] for v in topic.get("evidence_segment_ids") or [] if v in valid_segment_ids]
+        if minutes.get("summary") and (not summary_ids or not _text_supported(str(minutes["summary"]), [str(segments_by_id[i].get("text") or "") for i in summary_ids if i in segments_by_id])):
+            issues.append({"field": "summary", "index": 0, "severity": "high", "message": "摘要缺少可追溯的转写证据"})
     if not minutes.get("summary"):
         issues.append({"field": "summary", "index": 0, "severity": "high", "message": "纪要摘要为空"})
     if not minutes.get("topics"):
@@ -85,6 +96,7 @@ def safe_revision(
     if transcript:
         segments_by_id = {int(item["id"]): item for item in transcript if item.get("id") is not None}
         enforce_owner_evidence(revised, segments_by_id)
+        enforce_due_evidence(revised, segments_by_id)
     for field in ("topics", "decisions", "action_items", "open_questions", "risks"):
         for item in revised.get(field) or []:
             item["evidence_segment_ids"] = [value for value in item.get("evidence_segment_ids", []) if value in valid_segment_ids]
@@ -133,9 +145,11 @@ def build_review_graph(ai: QwenClient):
                 # check must not be the only line of defence.
                 stripped = {k: v for k, v in candidate.items() if not k.startswith("_")}
                 revised = MinutesContent.model_validate(stripped).model_dump(mode="json")
+                revised["summary_evidence_segment_ids"] = revised.get("summary_evidence_segment_ids") or state["minutes"].get("summary_evidence_segment_ids") or []
                 revised["facts"] = state["minutes"].get("facts") or revised.get("facts") or []
                 segments_by_id = {int(item["id"]): item for item in state["transcript"]}
                 enforce_owner_evidence(revised, segments_by_id)
+                enforce_due_evidence(revised, segments_by_id)
             except ValidationError:
                 revised = None
         if revised is None:

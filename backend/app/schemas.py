@@ -148,6 +148,7 @@ class MinutesContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(min_length=1, max_length=8000)
+    summary_evidence_segment_ids: list[int] = Field(default_factory=list)
     topics: list[TopicItem]
     decisions: list[DecisionItem]
     action_items: list[ActionItemContent]

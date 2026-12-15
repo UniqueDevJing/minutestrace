@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     login_failure_limit_per_minute: int = 10
     expensive_rate_limit_per_minute: int = 30
     upload_rate_limit_per_minute: int = 30
+    max_total_upload_mb_per_owner: int = 2048
     max_active_jobs_per_owner: int = 10
     max_jobs_per_day_per_owner: int = 100
     worker_stale_seconds: int = 180
@@ -69,6 +71,10 @@ def validate_runtime_settings(settings: Settings) -> None:
     quietly enable demo seeding and interactive API docs, so it is rejected
     outright rather than treated as development.
     """
+    known = {"MINUTESTRACE_" + name.upper() for name in Settings.model_fields}
+    unknown = sorted(k for k in os.environ if k.startswith("MINUTESTRACE_") and k not in known)
+    if unknown:
+        raise RuntimeError(f"未知环境变量（疑似拼写错误）: {', '.join(unknown)}")
     environment = settings.environment.lower()
     if environment not in _ENVIRONMENTS:
         raise RuntimeError(

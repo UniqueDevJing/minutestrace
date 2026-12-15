@@ -116,8 +116,21 @@ def fallback_facts(
     return facts
 
 
+def _text_supported(text: str, cited: list[str]) -> bool:
+    """Deterministic entailment proxy: claim bigrams must appear in cited text."""
+    norm = lambda s: re.sub(r"[^0-9a-z\u4e00-\u9fff]", "", s.lower())
+    claim, source = norm(text), norm("".join(cited))
+    if not claim or not source:
+        return False
+    if claim in source:
+        return True
+    grams = {claim[i:i+2] for i in range(len(claim)-1)}
+    return bool(grams) and sum(g in source for g in grams) / len(grams) >= 0.5
+
+
 def sanitize_facts(
-    facts: list[dict[str, Any]], valid_ids: set[int]
+    facts: list[dict[str, Any]], valid_ids: set[int],
+    segments_by_id: dict[int, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Drop facts citing foreign/fabricated segments; keep an audit trail."""
     kept: list[dict[str, Any]] = []
@@ -139,7 +152,15 @@ def sanitize_facts(
             rejected.append({"text": str(fact.get("text") or "")[:120], "segment_ids": bad})
             continue
         if bad:
+            # Partially invalid citation taints whole claim; never wash it clean.
             rejected.append({"text": str(fact.get("text") or "")[:120], "segment_ids": bad})
+            continue
+        if segments_by_id is not None and not _text_supported(
+            str(fact.get("text") or ""),
+            [str(segments_by_id[i].get("text") or "") for i in ids if i in segments_by_id],
+        ):
+            rejected.append({"text": str(fact.get("text") or "")[:120], "segment_ids": ids, "reason": "unsupported"})
+            continue
         kept.append({**fact, "segment_ids": list(dict.fromkeys(ids))})
     return kept, rejected
 
@@ -183,6 +204,7 @@ def compose_minutes_from_facts(facts: list[dict[str, Any]], title: str) -> dict[
     )
     return {
         "summary": summary,
+        "summary_evidence_segment_ids": list(dict.fromkeys(s for f in summary_source[:3] for s in f.get("segment_ids") or [])),
         "topics": [
             {"title": "会议讨论", "summary": summary[:240], "evidence_segment_ids": topic_evidence}
         ]
@@ -264,6 +286,21 @@ def enforce_owner_evidence(
             owner, list(fact.get("segment_ids") or []), segments_by_id
         ):
             fact["owner"] = PENDING
+    return changes
+
+
+
+def due_is_evidenced(due, evidence_ids, segments_by_id):
+    if not due or due == PENDING: return False
+    return any(due in str(segments_by_id.get(i,{}).get("text") or "") for i in evidence_ids)
+
+
+def enforce_due_evidence(content, segments_by_id):
+    changes=[]
+    for index,item in enumerate(content.get("action_items") or []):
+        due=str(item.get("due") or PENDING)
+        if due != PENDING and not due_is_evidenced(due, list(item.get("evidence_segment_ids") or []), segments_by_id):
+            changes.append({"index":index,"rejected_due":due}); item["due"]=PENDING; item["needs_confirmation"]=True
     return changes
 
 

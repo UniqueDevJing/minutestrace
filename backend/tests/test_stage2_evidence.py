@@ -55,9 +55,9 @@ def test_sanitize_and_dedupe_facts():
         {"text": "伪造事实", "kind": "decision", "segment_ids": [12345], "owner": "待确认", "due": "待确认"},
     ]
     kept, rejected = sanitize_facts(facts, {1, 2})
-    assert len(kept) == 2 and len(rejected) == 2  # partial + fully invalid both audited
+    assert len(kept) == 1 and len(rejected) == 2  # P0: partial invalid citation taints whole claim
     merged = dedupe_facts(kept)
-    assert len(merged) == 1 and merged[0]["segment_ids"] == [1, 2]
+    assert len(merged) == 1 and merged[0]["segment_ids"] == [2]
 
 
 def test_chunking_long_meeting_with_overlap_and_no_truncation():
