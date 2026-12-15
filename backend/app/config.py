@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     asr_segment_minutes: int = 20
     # FRAME fact extraction chunk size (characters of transcript per call).
     minutes_chunk_chars: int = 12000
+    # ASR provider: dashscope (default, verified path) | funasr | whisperx
+    # (optional local adapters, not yet verified against real deployments).
+    asr_provider: str = "dashscope"
+    # Segments below this provider confidence enter the speaker review queue.
+    speaker_review_confidence_threshold: float = 0.8
     ffmpeg_timeout_seconds: int = 120
     ffmpeg_path: str = "ffmpeg"
     environment: str = "development"
@@ -79,6 +84,10 @@ def validate_runtime_settings(settings: Settings) -> None:
         raise RuntimeError("Worker 周期恢复间隔至少 1 秒")
     if not 1000 <= settings.minutes_chunk_chars <= 200000:
         raise RuntimeError("MINUTESTRACE_MINUTES_CHUNK_CHARS 必须在 1000..200000 之间")
+    if settings.asr_provider.lower() not in {"dashscope", "funasr", "whisperx"}:
+        raise RuntimeError("MINUTESTRACE_ASR_PROVIDER 只允许 dashscope/funasr/whisperx")
+    if not 0 < settings.speaker_review_confidence_threshold <= 1:
+        raise RuntimeError("MINUTESTRACE_SPEAKER_REVIEW_CONFIDENCE_THRESHOLD 必须在 (0, 1] 之间")
     for name in (
         "login_failure_limit_per_minute",
         "expensive_rate_limit_per_minute",

@@ -101,6 +101,13 @@ class TranscriptSegment(Base, TimestampMixin):
     speaker_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     text: Mapped[str] = mapped_column(Text)
     evidence_hash: Mapped[str] = mapped_column(String(64), default="")
+    # Word-level timestamps from the ASR provider: JSON list of
+    # {"text", "start_ms", "end_ms", "confidence"?}.  Empty when the source
+    # (text/subtitle import, provider without word output) has none — never
+    # synthesised by splitting the segment span.
+    words_json: Mapped[str] = mapped_column(Text, default="[]")
+    # Provider-reported segment confidence in [0, 1]; NULL = unknown.
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class MinutesVersion(Base, TimestampMixin):

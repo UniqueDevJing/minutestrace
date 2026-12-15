@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import httpx
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -31,10 +30,10 @@ from .evidence import (
     sanitize_facts,
 )
 from .database import SessionLocal, init_db
-from .models import AgentRun, AgentStep, AiCallLog, AiModelConfig, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, utcnow
+from .asr import get_asr_provider
+from .models import AgentRun, AgentStep, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, utcnow
 from .schemas import MinutesContent
 from .seed import seed
-from .url_policy import validate_provider_url
 from .utils import digest_text, json_dumps, json_loads
 
 
@@ -286,90 +285,15 @@ def split_audio_assets(db: Session, asset: MeetingAsset) -> list[tuple[MeetingAs
 
 
 def asr_transcribe(db: Session, asset: MeetingAsset, offset_ms: int = 0) -> list[dict[str, Any]]:
-    settings = get_settings()
-    model_config = db.scalar(select(AiModelConfig).where(AiModelConfig.purpose == "transcription"))
-    if model_config and not model_config.enabled:
-        raise RuntimeError("转写模型已停用")
-    asr_model = model_config.model if model_config else settings.asr_model
-    asr_base_url = model_config.base_url if model_config else settings.asr_base_url
-    started = time.perf_counter()
-    success = False
-    error = ""
-    if not settings.llm_api_key:
-        error = "服务器尚未配置百炼 API Key，文本资料仍可直接导入"
-        raise RuntimeError(error)
-    try:
-        validate_provider_url(
-            asr_base_url,
-            settings.provider_allowed_hosts,
-            allow_insecure_local=settings.environment.lower() in {"development", "test"},
-        )
-        submit = httpx.post(
-            f"{asr_base_url.rstrip('/')}/services/audio/asr/transcription",
-            follow_redirects=False,
-            headers={"Authorization": f"Bearer {settings.llm_api_key}", "X-DashScope-Async": "enable"},
-            json={
-                "model": asr_model,
-                "input": {"file_urls": [public_asset_url(asset.id)]},
-                "parameters": {"channel_id": [0], "diarization_enabled": True, "language_hints": ["zh", "en"]},
-            },
-            timeout=30,
-        )
-        submit.raise_for_status()
-        task_id = submit.json()["output"]["task_id"]
-        deadline = time.time() + 1800
-        while time.time() < deadline:
-            response = httpx.get(
-                f"{asr_base_url.rstrip('/')}/tasks/{task_id}",
-                follow_redirects=False,
-                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                timeout=30,
-            )
-            response.raise_for_status()
-            body = response.json()
-            status = body.get("output", {}).get("task_status")
-            if status == "SUCCEEDED":
-                result_url = body["output"]["results"][0]["transcription_url"]
-                # The result URL comes from the provider response; treat it as
-                # untrusted input and apply the same allowlist before fetching.
-                validate_provider_url(
-                    result_url,
-                    settings.provider_allowed_hosts,
-                    allow_insecure_local=settings.environment.lower() in {"development", "test"},
-                )
-                transcript = httpx.get(result_url, timeout=60, follow_redirects=False).json()
-                sentences = (transcript.get("transcripts") or [{}])[0].get("sentences") or []
-                success = True
-                return [
-                    {
-                        "start_ms": int(sentence.get("begin_time") or 0) + offset_ms,
-                        "end_ms": int(sentence.get("end_time") or 0) + offset_ms,
-                        "speaker_label": f"speaker-{sentence.get('speaker_id', 0)}",
-                        "speaker_name": None,
-                        "text": sentence.get("text", "").strip(),
-                    }
-                    for sentence in sentences
-                    if sentence.get("text")
-                ]
-            if status in {"FAILED", "CANCELED", "UNKNOWN"}:
-                raise RuntimeError(body.get("output", {}).get("message") or f"转写任务失败：{status}")
-            time.sleep(5)
-        raise TimeoutError("转写任务超过 30 分钟")
-    except Exception as exc:
-        error = str(exc)[:500]
-        raise
-    finally:
-        db.add(
-            AiCallLog(
-                meeting_id=asset.meeting_id,
-                purpose="transcription",
-                model=asr_model,
-                success=success,
-                duration_ms=int((time.perf_counter() - started) * 1000),
-                error=error,
-            )
-        )
-        db.commit()
+    """Delegate to the configured ASR provider (default: DashScope cloud).
+
+    Kept as the worker entry point so job processing and tests do not care
+    which provider produced the segments; unverified local adapters fail
+    closed inside the provider instead of falling back silently.
+    """
+    provider = get_asr_provider()
+    asset_url = public_asset_url(asset.id) if provider.name == "dashscope" else None
+    return provider.transcribe(db, asset, offset_ms, asset_url=asset_url)
 
 
 def transcribe_job(db: Session, job: Job) -> None:
@@ -398,6 +322,33 @@ def transcribe_job(db: Session, job: Job) -> None:
     version = create_transcript_version(db, job.meeting_id, segments, source_asset_id=asset.id)
     job.progress = 100
     job.result_json = json_dumps({"segments": len(segments), "transcript_version": version})
+
+
+def _validated_words(raw: Any) -> list[dict[str, Any]]:
+    """Keep only well-formed word timestamps; drop malformed entries."""
+    words: list[dict[str, Any]] = []
+    for word in raw or []:
+        if not isinstance(word, dict):
+            continue
+        text = str(word.get("text") or "").strip()
+        try:
+            start_ms, end_ms = int(word["start_ms"]), int(word["end_ms"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not text or end_ms < start_ms:
+            continue
+        item: dict[str, Any] = {"text": text, "start_ms": start_ms, "end_ms": end_ms}
+        confidence = _validated_confidence(word.get("confidence"))
+        if confidence is not None:
+            item["confidence"] = confidence
+        words.append(item)
+    return words
+
+
+def _validated_confidence(raw: Any) -> float | None:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return max(0.0, min(1.0, float(raw)))
 
 
 def create_transcript_version(
@@ -431,6 +382,8 @@ def create_transcript_version(
             speaker_name=segment.get("speaker_name"),
             text=str(segment["text"]),
             evidence_hash=digest_text([str(segment["text"])]),
+            words_json=json_dumps(_validated_words(segment.get("words"))),
+            confidence=_validated_confidence(segment.get("confidence")),
         ))
     db.flush()
     return next_version
