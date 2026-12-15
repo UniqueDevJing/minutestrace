@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     worker_recovery_interval_seconds: int = 30
     job_max_attempts: int = 3
     asr_segment_minutes: int = 20
+    # FRAME fact extraction chunk size (characters of transcript per call).
+    minutes_chunk_chars: int = 12000
     ffmpeg_timeout_seconds: int = 120
     ffmpeg_path: str = "ffmpeg"
     environment: str = "development"
@@ -75,6 +77,8 @@ def validate_runtime_settings(settings: Settings) -> None:
         raise RuntimeError("Worker 心跳间隔必须小于租约时长，否则长任务会被误回收")
     if settings.worker_recovery_interval_seconds < 1:
         raise RuntimeError("Worker 周期恢复间隔至少 1 秒")
+    if not 1000 <= settings.minutes_chunk_chars <= 200000:
+        raise RuntimeError("MINUTESTRACE_MINUTES_CHUNK_CHARS 必须在 1000..200000 之间")
     for name in (
         "login_failure_limit_per_minute",
         "expensive_rate_limit_per_minute",

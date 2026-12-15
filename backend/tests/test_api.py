@@ -42,8 +42,10 @@ def test_end_to_end_text_meeting(client: TestClient, auth: dict[str, str]):
     assert transcript["total"] == 2
     assert transcript["items"][0]["speaker_name"] == "林澄"
     suggestions = client.post(f"/meetings/{meeting_id}/speaker-suggestions", headers=auth).json()
-    assert suggestions["items"][0]["source"] == "fallback"
+    # Confidence is measured from transcript name labels, never fabricated.
+    assert suggestions["items"][0]["source"] == "transcript"
     assert suggestions["items"][0]["suggested_name"] in {"林澄", "周岚"}
+    assert suggestions["items"][0]["confidence"] == 1.0
 
     queued = client.post(f"/meetings/{meeting_id}/minutes/generate", headers=auth)
     assert queued.status_code == 202

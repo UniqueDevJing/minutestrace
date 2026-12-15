@@ -13,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
+from .evidence import enforce_owner_evidence, evidence_metrics, fallback_facts
 from .models import (
-    ActionItem, AgentRun, AgentStep, AiCallLog, AiModelConfig, Department,
+    ActionItem, AgentRun, AgentStep, AiModelConfig, Department,
     EmployeeProfile, Job, Meeting, MeetingAsset, MinutesVersion, PromptTemplate,
     TranscriptSegment, User,
 )
@@ -112,16 +113,30 @@ def _ensure_demo_asset(settings, db: Session, meeting: Meeting, file_name: str, 
     db.add(asset); db.flush(); return asset
 
 
-def _content(item: dict, segment_ids: list[int]) -> dict:
+def _content(item: dict, segment_ids: list[int], segments: list[TranscriptSegment] | None = None) -> dict:
     evidence = lambda indexes: [segment_ids[index] for index in indexes if index < len(segment_ids)]
-    return {
+    content = {
         "summary": item["summary"],
         "topics": [{"title": title, "summary": summary, "evidence_segment_ids": evidence(indexes)} for title, summary, indexes in item["topics"]],
         "decisions": [{"text": text, "evidence_segment_ids": evidence(indexes), "needs_confirmation": False} for text, indexes in item["decisions"]],
         "action_items": [{"text": text, "owner": owner, "due": due, "evidence_segment_ids": evidence(indexes)} for text, owner, due, indexes in item["actions"]],
         "open_questions": [{"text": text, "evidence_segment_ids": evidence(indexes)} for text, indexes in item["questions"]],
         "risks": [{"text": text, "evidence_segment_ids": evidence(indexes)} for text, indexes in item["risks"]],
+        "facts": [],
     }
+    if segments:
+        transcript = [
+            {"id": segment.id, "speaker": segment.speaker_name or segment.speaker_label,
+             "speaker_name": segment.speaker_name, "text": segment.text}
+            for segment in segments
+        ]
+        content["facts"] = fallback_facts(transcript, set(item["participants"]))
+        # Demo content obeys the same owner-evidence rule as generated
+        # minutes: an authored owner the cited segment never assigned is
+        # shown as 待确认, not presented as fact.
+        enforce_owner_evidence(content, {row["id"]: row for row in transcript})
+    content["_meta"] = {"generation_source": "demo_seed", "provider_status": "not_applicable"}
+    return content
 
 
 def _seed_meeting(db: Session, settings, owner: User, item: dict) -> Meeting:
@@ -149,25 +164,31 @@ def _seed_meeting(db: Session, settings, owner: User, item: dict) -> Meeting:
         version = db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting.id).order_by(MinutesVersion.version.desc()).limit(1))
         if not version:
             segment_ids = [segment.id for segment in segments]
-            version = MinutesVersion(meeting_id=meeting.id, version=1, status=item["version_status"], source_digest=digest_text([segment.text for segment in segments]), content_json=json_dumps(_content(item, segment_ids)), created_by=owner.id)
+            version = MinutesVersion(meeting_id=meeting.id, version=1, status=item["version_status"], source_digest=digest_text([segment.text for segment in segments]), content_json=json_dumps(_content(item, segment_ids, segments)), created_by=owner.id)
             db.add(version); db.flush()
-            for text, action_owner, due, indexes in item["actions"]:
-                db.add(ActionItem(meeting_id=meeting.id, minutes_version_id=version.id, title=text, owner_name=action_owner, due_text=due, status="done" if item["key"] == "customer-success" and text.startswith("完成") else "open", evidence_json=json_dumps([segment_ids[index] for index in indexes if index < len(segment_ids)])))
+            from .utils import json_loads as _loads
+            guarded_actions = _loads(version.content_json, {}).get("action_items") or []
+            for (text, _authored_owner, due, indexes), guarded in zip(item["actions"], guarded_actions):
+                db.add(ActionItem(meeting_id=meeting.id, minutes_version_id=version.id, title=text, owner_name=guarded.get("owner") or "待确认", due_text=due, status="done" if item["key"] == "customer-success" and text.startswith("完成") else "open", evidence_json=json_dumps([segment_ids[index] for index in indexes if index < len(segment_ids)])))
         if not db.scalar(select(AgentRun).where(AgentRun.meeting_id == meeting.id)):
             run_status = "waiting_human" if item["version_status"] == "waiting_human" else "approved"
-            score = 86.0 if run_status == "waiting_human" else 96.0
+            # Score is computed from the seeded document's actual evidence
+            # coverage; demo data must not fabricate quality observations.
+            from .utils import json_loads as _loads2
+            _metrics = evidence_metrics(
+                _loads2(version.content_json, {}),
+                {segment.id for segment in segments},
+                {segment.id for segment in segments},
+            )
+            score = round((_metrics["item_coverage"] or 0) * 100, 1)
             run = AgentRun(meeting_id=meeting.id, minutes_version_id=version.id, status=run_status, current_round=1, max_rounds=2, score=score, issues_json=json_dumps([{"field": "action_items", "severity": "medium", "message": "请确认负责人和截止时间是否仍然有效。"}]) if run_status == "waiting_human" else "[]", revised_json=version.content_json, decision_reason="演示数据：已完成人工确认" if run_status == "approved" else "演示数据：等待负责人确认")
             db.add(run); db.flush()
             for sequence, (node, summary) in enumerate([("load_context", "读取会议资料和最新纪要版本"), ("audit", "检查证据覆盖、负责人和截止时间"), ("revise", "生成可供人工确认的修订建议")], 1):
-                db.add(AgentStep(run_id=run.id, sequence=sequence, node=node, status="succeeded", summary=summary, detail_json=json_dumps({"source": "demo-seed", "evidence_count": len(segments)}), duration_ms=120 + sequence * 80))
+                db.add(AgentStep(run_id=run.id, sequence=sequence, node=node, status="succeeded", summary=summary, detail_json=json_dumps({"source": "demo-seed", "evidence_count": len(segments)}), duration_ms=0))
             if not db.scalar(select(Job).where(Job.idempotency_key == f"seed:review:{item['key']}")):
                 db.add(Job(kind="agent_review", status="succeeded", progress=100, meeting_id=meeting.id, run_id=run.id, idempotency_key=f"seed:review:{item['key']}", result_json=json_dumps({"run_id": run.id, "score": score, "source": "demo-seed"})))
         if not db.scalar(select(Job).where(Job.idempotency_key == f"seed:minutes:{item['key']}")):
             db.add(Job(kind="minutes_generation", status="succeeded", progress=100, meeting_id=meeting.id, idempotency_key=f"seed:minutes:{item['key']}", result_json=json_dumps({"source": "demo-seed"})))
-        call_defaults = {"transcription": ("paraformer-v2", 900, 0, 1340), "minutes_generation": (settings.llm_model, 1450, 680, 2140), "minutes_review": (settings.llm_model, 980, 420, 1760)}
-        for purpose, (model, prompt_tokens, completion_tokens, duration_ms) in call_defaults.items():
-            if not db.scalar(select(AiCallLog).where(AiCallLog.meeting_id == meeting.id, AiCallLog.purpose == purpose)):
-                db.add(AiCallLog(meeting_id=meeting.id, purpose=purpose, model=model, success=True, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, duration_ms=duration_ms))
     return meeting
 
 
@@ -184,11 +205,11 @@ def seed(db: Session) -> None:
     for user, title in ((demo, "项目成员"), (admin, "系统管理员")):
         if user and not db.scalar(select(EmployeeProfile).where(EmployeeProfile.user_id == user.id)):
             db.add(EmployeeProfile(user_id=user.id, department_id=department.id, title=title))
-    model_defaults = {"transcription": ("paraformer-v2", settings.asr_base_url), "minutes_generation": (settings.llm_model, settings.llm_base_url), "minutes_review": (settings.llm_model, settings.llm_base_url), "speaker_matching": (settings.llm_model, settings.llm_base_url)}
+    model_defaults = {"transcription": ("paraformer-v2", settings.asr_base_url), "fact_extraction": (settings.llm_model, settings.llm_base_url), "minutes_generation": (settings.llm_model, settings.llm_base_url), "minutes_review": (settings.llm_model, settings.llm_base_url), "speaker_matching": (settings.llm_model, settings.llm_base_url)}
     for purpose, (model, base_url) in model_defaults.items():
         if not db.scalar(select(AiModelConfig).where(AiModelConfig.purpose == purpose)):
             db.add(AiModelConfig(purpose=purpose, model=model, base_url=base_url))
-    prompt_defaults = {"minutes_generation": ("纪要生成", "你是会议纪要提取器。只记录转写中出现的事实。负责人或日期不明确时写待确认。每一项必须引用真实 segment id。只输出 JSON。"), "minutes_review": ("纪要审查", "对照转写审查纪要。分别检查完整性、可落实性和无来源事实。只输出 {issues:[{field,index,severity,message}]} JSON。"), "minutes_revision": ("纪要修订", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失负责人或日期写待确认。输出完整纪要 JSON。"), "speaker_matching": ("说话人匹配", "根据参会人名单和转写片段，建议 speaker_label 对应的人。只能从参会人名单中选择，无法判断时使用待确认。只输出 JSON。")}
+    prompt_defaults = {"fact_extraction": ("事实提取", "把转写拆成原子事实，每条绑定真实 segment id；owner 只在明确指派时填写，否则待确认，禁止推断。只输出 JSON。"), "minutes_generation": ("纪要生成", "你是会议纪要提取器。只记录转写中出现的事实。负责人或日期不明确时写待确认。每一项必须引用真实 segment id。只输出 JSON。"), "minutes_review": ("纪要审查", "对照转写审查纪要。分别检查完整性、可落实性和无来源事实。只输出 {issues:[{field,index,severity,message}]} JSON。"), "minutes_revision": ("纪要修订", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失负责人或日期写待确认。输出完整纪要 JSON。"), "speaker_matching": ("说话人匹配", "根据参会人名单和转写片段，建议 speaker_label 对应的人。只能从参会人名单中选择，无法判断时使用待确认。只输出 JSON。")}
     for purpose, (name, template) in prompt_defaults.items():
         if not db.scalar(select(PromptTemplate).where(PromptTemplate.purpose == purpose, PromptTemplate.version == 1)):
             db.add(PromptTemplate(purpose=purpose, version=1, name=name, template=template, created_by=admin.id if admin else None))
