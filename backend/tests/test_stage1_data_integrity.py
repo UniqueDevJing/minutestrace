@@ -278,7 +278,8 @@ def test_migration_upgrades_legacy_schema(tmp_path: Path):
             "SELECT version, is_current FROM mt_transcript_segment WHERE id = 1"
         )).one()
         assert row == (1, 1)
-        assert connection.execute(text("SELECT version FROM mt_schema_version")).scalar() == 1
+        from app.database import SCHEMA_VERSION
+        assert connection.execute(text("SELECT MAX(version) FROM mt_schema_version")).scalar() == SCHEMA_VERSION
         indexes = {r[0] for r in connection.execute(text(
             "SELECT name FROM sqlite_master WHERE type = 'index'"
         ))}

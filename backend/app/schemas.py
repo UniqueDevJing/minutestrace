@@ -48,6 +48,28 @@ class SegmentUpdate(BaseModel):
     speaker_name: str | None = Field(default=None, max_length=80)
 
 
+class SpeakerRenameItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    speaker_label: str = Field(min_length=1, max_length=40)
+    speaker_name: str = Field(min_length=1, max_length=80)
+
+
+class SpeakerRenameBatch(BaseModel):
+    """Batch rename: one new transcript version for the whole batch."""
+
+    model_config = ConfigDict(extra="forbid")
+    renames: list[SpeakerRenameItem] = Field(min_length=1, max_length=100)
+
+
+class SpeakerMerge(BaseModel):
+    """Merge several diarization labels into one speaker (new version)."""
+
+    model_config = ConfigDict(extra="forbid")
+    source_labels: list[str] = Field(min_length=2, max_length=50)
+    target_label: str = Field(min_length=1, max_length=40)
+    speaker_name: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 class RunDecision(BaseModel):
     reason: str = Field(default="", max_length=500)
 

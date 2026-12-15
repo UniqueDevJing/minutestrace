@@ -55,6 +55,8 @@ _MIGRATION_COLUMNS: dict[str, dict[str, str]] = {
         "version": "INTEGER NOT NULL DEFAULT 1",
         "is_current": "BOOLEAN NOT NULL DEFAULT 1",
         "source_asset_id": "INTEGER NULL",
+        "words_json": "TEXT NOT NULL DEFAULT '[]'",
+        "confidence": "FLOAT NULL",
     },
 }
 _MIGRATION_UNIQUE_INDEXES = (
@@ -62,7 +64,7 @@ _MIGRATION_UNIQUE_INDEXES = (
     ("uq_mt_minutes_meeting_version", "mt_minutes_version", "meeting_id, version"),
     ("uq_mt_agent_step_run_sequence", "mt_agent_step", "run_id, sequence"),
 )
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def apply_migrations(bind) -> None:

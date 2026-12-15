@@ -62,6 +62,8 @@ from .schemas import (
     PromptTemplateCreate,
     RunDecision,
     SegmentUpdate,
+    SpeakerMerge,
+    SpeakerRenameBatch,
 )
 from .security import authorize_meeting, authorize_run, current_user, hash_password, issue_token, require_admin, verify_password
 from .seed import seed
@@ -307,6 +309,8 @@ def segment_dict(segment: TranscriptSegment) -> dict[str, Any]:
         "speaker_name": segment.speaker_name,
         "text": segment.text,
         "evidence_hash": segment.evidence_hash,
+        "words": json_loads(segment.words_json, []),
+        "confidence": segment.confidence,
         "version": segment.version,
         "is_current": segment.is_current,
         "source_asset_id": segment.source_asset_id,
@@ -858,6 +862,8 @@ def update_segment(segment_id: int, payload: SegmentUpdate, db: Session = Depend
             "speaker_label": item.speaker_label,
             "speaker_name": values.get("speaker_name", item.speaker_name) if item.id == target.id else item.speaker_name,
             "text": values.get("text", item.text) if item.id == target.id else item.text,
+            "words": json_loads(item.words_json, []),
+            "confidence": item.confidence,
         }
         for item in current
     ]
@@ -871,6 +877,139 @@ def update_segment(segment_id: int, payload: SegmentUpdate, db: Session = Depend
         TranscriptSegment.ordinal == segment.ordinal,
     ))
     return segment_dict(updated)
+
+
+def _speaker_summary(segments: list[TranscriptSegment]) -> list[dict[str, Any]]:
+    summary: dict[str, dict[str, Any]] = {}
+    for segment in segments:
+        row = summary.setdefault(segment.speaker_label, {
+            "speaker_label": segment.speaker_label,
+            "speaker_name": segment.speaker_name,
+            "segment_count": 0,
+        })
+        row["segment_count"] += 1
+        if segment.speaker_name:
+            row["speaker_name"] = segment.speaker_name
+    return list(summary.values())
+
+
+def _rewrite_speakers(
+    db: Session, meeting_id: int, transform,
+) -> dict[str, Any]:
+    """Apply a speaker transform as ONE new transcript version.
+
+    Historical segments (and minutes evidence citing them) are untouched;
+    words/confidence carry over so review state is not lost by a rename.
+    """
+    current = current_segments(db, meeting_id)
+    if not current:
+        raise HTTPException(status_code=422, detail="请先完成会议转写")
+    copied = []
+    changed = 0
+    for item in current:
+        label, name = transform(item.speaker_label, item.speaker_name)
+        if (label, name) != (item.speaker_label, item.speaker_name):
+            changed += 1
+        copied.append({
+            "start_ms": item.start_ms, "end_ms": item.end_ms,
+            "speaker_label": label, "speaker_name": name, "text": item.text,
+            "words": json_loads(item.words_json, []), "confidence": item.confidence,
+        })
+    if not changed:
+        return {"transcript_version": current[0].version, "changed_segments": 0,
+                "speakers": _speaker_summary(current)}
+    new_version = create_transcript_version(
+        db, meeting_id, copied, source_asset_id=current[0].source_asset_id
+    )
+    db.commit()
+    return {"transcript_version": new_version, "changed_segments": changed,
+            "speakers": _speaker_summary(current_segments(db, meeting_id))}
+
+
+@app.post("/meetings/{meeting_id}/speakers/rename")
+def rename_speakers(
+    meeting_id: int, payload: SpeakerRenameBatch,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> dict[str, Any]:
+    authorize_meeting(db, meeting_id, user)
+    labels = {segment.speaker_label for segment in current_segments(db, meeting_id)}
+    renames: dict[str, str] = {}
+    for item in payload.renames:
+        if item.speaker_label not in labels:
+            raise HTTPException(status_code=422, detail=f"说话人标签不存在：{item.speaker_label}")
+        if item.speaker_label in renames:
+            raise HTTPException(status_code=422, detail=f"说话人标签重复：{item.speaker_label}")
+        renames[item.speaker_label] = item.speaker_name.strip()
+    return _rewrite_speakers(
+        db, meeting_id,
+        lambda label, name: (label, renames.get(label, name)),
+    )
+
+
+@app.post("/meetings/{meeting_id}/speakers/merge")
+def merge_speakers(
+    meeting_id: int, payload: SpeakerMerge,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> dict[str, Any]:
+    authorize_meeting(db, meeting_id, user)
+    sources = list(dict.fromkeys(payload.source_labels))
+    if len(sources) < 2:
+        raise HTTPException(status_code=422, detail="合并至少需要两个不同的说话人标签")
+    labels = {segment.speaker_label for segment in current_segments(db, meeting_id)}
+    missing = [label for label in sources if label not in labels]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"说话人标签不存在：{', '.join(missing)}")
+    target_name = payload.speaker_name.strip() if payload.speaker_name else None
+
+    def transform(label: str, name: str | None) -> tuple[str, str | None]:
+        if label in sources:
+            return payload.target_label, target_name or name
+        return label, name
+
+    return _rewrite_speakers(db, meeting_id, transform)
+
+
+@app.get("/meetings/{meeting_id}/review-queue")
+def speaker_review_queue(
+    meeting_id: int,
+    limit: int = Query(default=50, ge=1, le=500),
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> dict[str, Any]:
+    """Low-confidence-first human review queue over current segments.
+
+    Ordering: known confidence ascending (worst first), unknown confidence
+    after known-low, unnamed speakers first within the same band.  Only
+    segments with at least one review reason are queued.
+    """
+    authorize_meeting(db, meeting_id, user)
+    threshold = settings.speaker_review_confidence_threshold
+    queued: list[dict[str, Any]] = []
+    for segment in current_segments(db, meeting_id):
+        reasons: list[str] = []
+        if segment.confidence is not None and segment.confidence < threshold:
+            reasons.append("low_confidence")
+        if segment.confidence is None:
+            reasons.append("unknown_confidence")
+        if not segment.speaker_name:
+            reasons.append("unnamed_speaker")
+        if not reasons:
+            continue
+        queued.append({**segment_dict(segment), "reasons": reasons})
+    queued.sort(key=lambda item: (
+        item["confidence"] is None,
+        item["confidence"] if item["confidence"] is not None else 1.0,
+        bool(item["speaker_name"]),
+        item["ordinal"],
+    ))
+    items = [{**item, "priority_rank": rank + 1} for rank, item in enumerate(queued[:limit])]
+    return {
+        "items": items,
+        "total": len(queued),
+        "threshold": threshold,
+        "low_confidence": sum(1 for item in queued if "low_confidence" in item["reasons"]),
+        "unknown_confidence": sum(1 for item in queued if "unknown_confidence" in item["reasons"]),
+        "unnamed_speaker": sum(1 for item in queued if "unnamed_speaker" in item["reasons"]),
+    }
 
 
 @app.post("/meetings/{meeting_id}/speaker-suggestions")
