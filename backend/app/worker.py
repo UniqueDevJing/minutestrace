@@ -22,6 +22,7 @@ from .database import SessionLocal, init_db
 from .models import AgentRun, AgentStep, AiCallLog, AiModelConfig, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, utcnow
 from .schemas import MinutesContent
 from .seed import seed
+from .url_policy import validate_provider_url
 from .utils import digest_text, json_dumps, json_loads
 
 
@@ -220,8 +221,14 @@ def asr_transcribe(db: Session, asset: MeetingAsset, offset_ms: int = 0) -> list
         error = "服务器尚未配置百炼 API Key，文本资料仍可直接导入"
         raise RuntimeError(error)
     try:
+        validate_provider_url(
+            asr_base_url,
+            settings.provider_allowed_hosts,
+            allow_insecure_local=settings.environment.lower() in {"development", "test"},
+        )
         submit = httpx.post(
             f"{asr_base_url.rstrip('/')}/services/audio/asr/transcription",
+            follow_redirects=False,
             headers={"Authorization": f"Bearer {settings.llm_api_key}", "X-DashScope-Async": "enable"},
             json={
                 "model": asr_model,
@@ -236,6 +243,7 @@ def asr_transcribe(db: Session, asset: MeetingAsset, offset_ms: int = 0) -> list
         while time.time() < deadline:
             response = httpx.get(
                 f"{asr_base_url.rstrip('/')}/tasks/{task_id}",
+                follow_redirects=False,
                 headers={"Authorization": f"Bearer {settings.llm_api_key}"},
                 timeout=30,
             )
@@ -244,7 +252,14 @@ def asr_transcribe(db: Session, asset: MeetingAsset, offset_ms: int = 0) -> list
             status = body.get("output", {}).get("task_status")
             if status == "SUCCEEDED":
                 result_url = body["output"]["results"][0]["transcription_url"]
-                transcript = httpx.get(result_url, timeout=60).json()
+                # The result URL comes from the provider response; treat it as
+                # untrusted input and apply the same allowlist before fetching.
+                validate_provider_url(
+                    result_url,
+                    settings.provider_allowed_hosts,
+                    allow_insecure_local=settings.environment.lower() in {"development", "test"},
+                )
+                transcript = httpx.get(result_url, timeout=60, follow_redirects=False).json()
                 sentences = (transcript.get("transcripts") or [{}])[0].get("sentences") or []
                 success = True
                 return [

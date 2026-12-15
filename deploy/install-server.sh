@@ -47,8 +47,13 @@ SQL
     printf '%s\n' 'MINUTESTRACE_ASR_MODEL=paraformer-v2'
     # This host is the public portfolio demo. Keep the switch explicit so a
     # normal production deployment still rejects default demo credentials.
+    # The demo member password is public by design; the administrator gets a
+    # random, unpublished password that only exists in this env file (0600).
+    # Retrieve/rotate it on the server, never commit or publish it.
+    ADMIN_PASSWORD="$(openssl rand -hex 24)"
     printf '%s\n' 'MINUTESTRACE_PUBLIC_DEMO=true'
     printf '%s\n' 'MINUTESTRACE_DEMO_PASSWORD=demo123456'
+    printf 'MINUTESTRACE_ADMIN_PASSWORD=%s\n' "${ADMIN_PASSWORD}"
     printf '%s\n' 'MINUTESTRACE_UPLOAD_LIMIT_MB=512'
     printf '%s\n' 'MINUTESTRACE_WORKER_STALE_SECONDS=180'
   } > "${APP_ROOT}/minutestrace.env"

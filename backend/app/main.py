@@ -5,7 +5,9 @@ import io
 import json
 import mimetypes
 import secrets
+import threading
 import time
+from collections import deque
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -61,11 +63,97 @@ from .schemas import (
 from .security import authorize_meeting, authorize_run, current_user, hash_password, issue_token, require_admin, verify_password
 from .seed import seed
 from .utils import iso, json_dumps, json_loads
+from .url_policy import validate_provider_url
 from .worker import create_job, sign_asset
 
 
 settings = get_settings()
 _used_review_tickets: set[str] = set()
+
+# --- Rate limiting / quotas (stage 0) -------------------------------------
+# In-process sliding windows. The deployment runs a single API worker
+# (deploy/minutestrace-api.service --workers 1 behind nginx), so this is
+# effective there; multi-worker deployments must move this to shared storage
+# (tracked for a later stage) and nginx limit_req remains a second layer.
+_rate_lock = threading.Lock()
+_rate_buckets: dict[str, deque[float]] = {}
+
+
+def _prune_bucket(key: str, window_seconds: float, now: float) -> deque[float]:
+    bucket = _rate_buckets.setdefault(key, deque())
+    while bucket and bucket[0] <= now - window_seconds:
+        bucket.popleft()
+    return bucket
+
+
+def _rate_limit(key: str, limit: int, window_seconds: float = 60.0) -> None:
+    """Consume one slot or raise 429. ``limit <= 0`` disables the check."""
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    with _rate_lock:
+        bucket = _prune_bucket(key, window_seconds, now)
+        if len(bucket) >= limit:
+            retry_after = max(1, int(window_seconds - (now - bucket[0])) + 1)
+            raise HTTPException(
+                status_code=429,
+                detail="请求过于频繁，请稍后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
+        bucket.append(now)
+
+
+def _login_failure_key(request: Request, username: str) -> str:
+    client = request.client.host if request.client else "unknown"
+    return f"login:{client}:{username.lower()}"
+
+
+def _check_login_not_locked(request: Request, username: str) -> None:
+    limit = settings.login_failure_limit_per_minute
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    with _rate_lock:
+        bucket = _prune_bucket(_login_failure_key(request, username), 60.0, now)
+        if len(bucket) >= limit:
+            retry_after = max(1, int(60.0 - (now - bucket[0])) + 1)
+            raise HTTPException(
+                status_code=429,
+                detail="登录失败次数过多，请稍后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def _record_login_failure(request: Request, username: str) -> None:
+    with _rate_lock:
+        _prune_bucket(_login_failure_key(request, username), 60.0, time.monotonic()).append(time.monotonic())
+
+
+def _clear_login_failures(request: Request, username: str) -> None:
+    with _rate_lock:
+        _rate_buckets.pop(_login_failure_key(request, username), None)
+
+
+def _enforce_job_quota(db: Session, meeting: Meeting) -> None:
+    """Bound billable work per meeting owner (active + daily jobs)."""
+    owner_jobs = select(func.count(Job.id)).join(Meeting, Meeting.id == Job.meeting_id).where(
+        Meeting.owner_id == meeting.owner_id
+    )
+    if settings.max_active_jobs_per_owner > 0:
+        active = db.scalar(owner_jobs.where(Job.status.in_(["queued", "running"]))) or 0
+        if active >= settings.max_active_jobs_per_owner:
+            raise HTTPException(status_code=429, detail="进行中的任务已达配额上限，请等待完成后再提交")
+    if settings.max_jobs_per_day_per_owner > 0:
+        day_start = datetime.now(timezone.utc).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+        today = db.scalar(owner_jobs.where(Job.created_at >= day_start)) or 0
+        if today >= settings.max_jobs_per_day_per_owner:
+            raise HTTPException(status_code=429, detail="今日任务配额已用完，请明日再试")
+
+
+def _existing_job(db: Session, idempotency_key: str) -> Job | None:
+    job = db.scalar(select(Job).where(Job.idempotency_key == idempotency_key))
+    return job if job and job.status not in {"failed", "cancelled"} else None
+
 _ALLOWED_UPLOAD_TYPES = {
     ".txt": "text/plain",
     ".md": "text/markdown",
@@ -261,10 +349,13 @@ def health() -> dict[str, str]:
 
 
 @app.post("/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _check_login_not_locked(request, payload.username)
     user = db.scalar(select(User).where(User.username == payload.username))
     if not user or not user.enabled or not verify_password(payload.password, user.password_hash):
+        _record_login_failure(request, payload.username)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号或密码错误")
+    _clear_login_failures(request, payload.username)
     return {"token": issue_token(user), "user": {"id": user.id, "username": user.username, "display_name": user.display_name, "role": user.role}}
 
 
@@ -529,6 +620,7 @@ async def upload_asset(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"upload:{user.id}", settings.upload_rate_limit_per_minute)
     safe_name = Path(file.filename or "upload.bin").name
     extension = Path(safe_name).suffix.lower()
     expected_type = _ALLOWED_UPLOAD_TYPES.get(extension)
@@ -594,13 +686,17 @@ def public_asset(asset_id: int, expires: int, sig: str, db: Session = Depends(ge
 
 @app.post("/meetings/{meeting_id}/transcription", status_code=202)
 def queue_transcription(meeting_id: int, asset_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
     if asset_id is None:
         asset_id = db.scalar(select(MeetingAsset.id).where(MeetingAsset.meeting_id == meeting_id).order_by(MeetingAsset.created_at.desc()).limit(1))
     asset = db.get(MeetingAsset, asset_id) if asset_id else None
     if not asset or asset.meeting_id != meeting_id:
         raise HTTPException(status_code=422, detail="请先上传会议录音或文本")
-    job = create_job(db, "transcription", meeting_id, f"transcription:{asset.id}:{asset.sha256}", asset_id=asset.id)
+    idempotency_key = f"transcription:{asset.id}:{asset.sha256}"
+    if not _existing_job(db, idempotency_key):
+        _enforce_job_quota(db, meeting)
+    job = create_job(db, "transcription", meeting_id, idempotency_key, asset_id=asset.id)
     if job.status == "failed":
         raise HTTPException(status_code=409, detail="转写已达到最大重试次数，请更换资料后重试")
     return job_dict(job)
@@ -639,6 +735,7 @@ def speaker_suggestions(
     labels = list(dict.fromkeys(segment.speaker_label for segment in segments))
     suggestions = []
     if use_ai and segments:
+        _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
         transcript = [
             {"id": item.id, "speaker": item.speaker_name or item.speaker_label, "text": item.text}
             for item in segments[:120]
@@ -663,12 +760,16 @@ def speaker_suggestions(
 
 @app.post("/meetings/{meeting_id}/minutes/generate", status_code=202)
 def queue_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
     segments = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id).order_by(TranscriptSegment.ordinal)))
     if not segments:
         raise HTTPException(status_code=422, detail="请先完成会议转写")
     source_digest = hashlib.sha256("\n".join(item.text for item in segments).encode()).hexdigest()
-    job = create_job(db, "minutes_generation", meeting_id, f"minutes:{meeting_id}:{source_digest}")
+    idempotency_key = f"minutes:{meeting_id}:{source_digest}"
+    if not _existing_job(db, idempotency_key):
+        _enforce_job_quota(db, meeting)
+    job = create_job(db, "minutes_generation", meeting_id, idempotency_key)
     if job.status == "failed":
         raise HTTPException(status_code=409, detail="纪要生成已达到最大重试次数，请修改转写后重试")
     return job_dict(job)
@@ -708,13 +809,15 @@ def get_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = Dep
 
 @app.post("/meetings/{meeting_id}/review-runs", status_code=202)
 def queue_review(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
+    _rate_limit(f"expensive:{user.id}", settings.expensive_rate_limit_per_minute)
     version = db.scalar(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting_id).order_by(MinutesVersion.version.desc()).limit(1))
     if not version:
         raise HTTPException(status_code=422, detail="请先生成会议纪要")
     active = db.scalar(select(AgentRun).where(AgentRun.meeting_id == meeting_id, AgentRun.status.in_(["queued", "running", "waiting_human"])).order_by(AgentRun.created_at.desc()).limit(1))
     if active:
         return run_dict(db, active)
+    _enforce_job_quota(db, meeting)
     run = AgentRun(meeting_id=meeting_id, minutes_version_id=version.id, status="queued")
     db.add(run)
     db.flush()
@@ -1029,6 +1132,14 @@ def update_model_config(
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ) -> dict[str, Any]:
+    try:
+        validate_provider_url(
+            payload.base_url,
+            settings.provider_allowed_hosts,
+            allow_insecure_local=settings.environment.lower() in {"development", "test"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     item = db.scalar(select(AiModelConfig).where(AiModelConfig.purpose == purpose))
     if not item:
         item = AiModelConfig(purpose=purpose)
