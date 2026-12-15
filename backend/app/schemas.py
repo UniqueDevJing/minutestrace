@@ -74,6 +74,15 @@ class RunDecision(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
+class KnowledgeAsk(BaseModel):
+    """Cross-meeting question over approved minutes only (stage 4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=2, max_length=500)
+    limit: int = Field(default=5, ge=1, le=20)
+
+
 class TopicItem(BaseModel):
     title: str = Field(min_length=1, max_length=240)
     summary: str = Field(default="", max_length=4000)

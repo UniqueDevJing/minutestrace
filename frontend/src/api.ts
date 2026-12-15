@@ -24,7 +24,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   return response.json()
 }
 
-export async function downloadExport(meetingId: number, format: 'docx' | 'pdf') {
+export async function downloadExport(meetingId: number, format: 'docx' | 'pdf' | 'md') {
   const response = await fetch(`${API_BASE}/meetings/${meetingId}/export?format=${format}`, { headers: { Authorization: `Bearer ${session.token}` } })
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || '导出失败')
   const blob = await response.blob()
@@ -32,6 +32,18 @@ export async function downloadExport(meetingId: number, format: 'docx' | 'pdf') 
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = `会议纪要.${format}`
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+export async function downloadActionItems(meetingId: number, format: 'csv' | 'md' | 'json' = 'csv') {
+  const response = await fetch(`${API_BASE}/action-items/export?format=${format}&meeting_id=${meetingId}`, { headers: { Authorization: `Bearer ${session.token}` } })
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || '行动项导出失败')
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `行动项导出.${format}`
   anchor.click()
   URL.revokeObjectURL(url)
 }

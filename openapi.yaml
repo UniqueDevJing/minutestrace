@@ -312,18 +312,67 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   /meetings/{meeting_id}/export:
     get:
-      summary: Export approved minutes
+      summary: Export approved minutes with evidence original text
       parameters:
         - $ref: '#/components/parameters/MeetingId'
         - in: query
           name: format
-          schema: { type: string, enum: [docx, pdf], default: docx }
+          schema: { type: string, enum: [docx, pdf, md], default: docx }
       responses:
         '200':
           description: Exported document
           content:
             application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
             application/pdf: {}
+  /knowledge/ask:
+    post:
+      summary: Ask across latest approved minutes only, forced citations, refusal without evidence
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              additionalProperties: false
+              properties:
+                question: { type: string, minLength: 2, maxLength: 500 }
+                limit: { type: integer, minimum: 1, maximum: 20, default: 5 }
+      responses:
+        '200':
+          description: Extractive answer with citations, or refused=true with no citations
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+  /knowledge/search:
+    get:
+      summary: Search latest approved minutes of visible meetings with evidence citations
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 500 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+      responses:
+        '200': { description: Ranked evidence-bound hits }
+  /action-items/export:
+    get:
+      summary: Export visible action items with evidence quotes (CSV/Markdown/JSON)
+      parameters:
+        - in: query
+          name: format
+          schema: { type: string, enum: [csv, md, json], default: csv }
+        - in: query
+          name: status
+          schema: { type: string, enum: [open, in_progress, done] }
+        - in: query
+          name: meeting_id
+          schema: { type: integer }
+      responses:
+        '200': { description: Action item export file }
+        '404': { description: Meeting not found or not visible }
   /meeting-center/minutes:
     get:
       summary: List dense meeting-center rows visible to the current user
