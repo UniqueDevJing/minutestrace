@@ -35,7 +35,7 @@ async function connect() {
   })
   events.onerror = () => {
     events?.close()
-    if (!disposed) timer = window.setTimeout(async () => { await load(); connect() }, 2000)
+    if (!disposed) timer = window.setTimeout(async () => { await load(); void connect() }, 2000)
   }
 }
 
@@ -48,7 +48,7 @@ async function decide(action: 'approve' | 'reject' | 'cancel' | 'resume') {
         reason: action === 'approve' ? '人工确认修订稿' : action === 'resume' ? '继续未完成的审校' : '人工要求保留原版本',
       }),
     })
-    if (action === 'resume') connect()
+    if (action === 'resume') void connect()
   } catch (e: any) { error.value = e.message } finally { busy.value = '' }
 }
 
@@ -81,7 +81,7 @@ const diffSections = computed(() => sections.value
 const fmt = (ms: number) =>
   `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`
 
-onMounted(async () => { await load(); connect() })
+onMounted(async () => { await load(); void connect() })
 onUnmounted(() => { disposed = true; clearTimeout(timer); events?.close() })
 </script>
 

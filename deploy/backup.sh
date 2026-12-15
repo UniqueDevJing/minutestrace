@@ -17,7 +17,7 @@ install -d -m 0700 "${BACKUP_DIR}"
 
 # Parse the SQLAlchemy URL from the env file without printing credentials.
 DATABASE_URL="$(sed -n 's/^MINUTESTRACE_DATABASE_URL=//p' "${ENV_FILE}" | tail -n 1)"
-if [ -z "${DATABASE_URL}" ]; then
+if [[ -z "${DATABASE_URL}" ]]; then
   echo "MINUTESTRACE_DATABASE_URL not found in ${ENV_FILE}" >&2
   exit 1
 fi
@@ -43,7 +43,7 @@ MYSQL_PWD="${DB_PASSWORD}" mysqldump \
   --single-transaction --routines --triggers "${DB_NAME}" \
   | gzip > "${BACKUP_DIR}/db-${STAMP}.sql.gz"
 
-if [ -d "${UPLOAD_DIR}" ]; then
+if [[ -d "${UPLOAD_DIR}" ]]; then
   tar -czf "${BACKUP_DIR}/uploads-${STAMP}.tar.gz" -C "$(dirname "${UPLOAD_DIR}")" "$(basename "${UPLOAD_DIR}")"
 fi
 

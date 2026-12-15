@@ -159,9 +159,9 @@ def parse_subtitle_transcript(path: Path) -> list[dict[str, Any]]:
             continue
         text = " ".join(lines[timing_index + 1:]).strip()
         speaker = None
-        voice = re.match(r"<v(?:\.[^ >]+)?\s+([^>]+)>(.*)", text)
+        voice = re.match(r"<v(?:\.[^>\s]+)?\s+([^>]+)>", text)
         if voice:
-            speaker, text = voice.group(1).strip(), voice.group(2)
+            speaker, text = voice.group(1).strip(), text[voice.end():]
         text = re.sub(r"<[^>]+>", "", text).strip()
         if speaker is None:
             named = re.match(r"([^：:]{1,24})[：:]\s*(.+)", text)
