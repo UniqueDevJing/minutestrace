@@ -777,6 +777,27 @@ JOB_STAGE_SECONDS = _metric(Histogram, ...)   # ← 无条件使用
    比 HMAC-SHA256 建议的 32 字节短 → 每签一个 token 都刷一条 `InsecureKeyLengthWarning`，
    而且测试环境与生产的「≥32 字符」规则不一致。改为在 webServer 里显式给一个合规密钥。
 
+### 里程碑：PR CI 第一次全绿（PR #15）
+
+修复推送后，`MinutesTrace PR CI` 的两个作业（后端 2m29s、前端 2m32s）**首次同时变绿**——
+这是升级以来的第一次。`main` 上的安全扫描也全绿（CodeQL ×2 + Gitleaks + SonarCloud）。
+
+唯一还红着的是 PR 事件下的 **Gitleaks**：它把 `playwright.config.ts` 里那个写死的测试密钥
+判成泄漏的凭据（规则 `generic-api-key`，熵 4.34）。
+
+这是**误报**（它只是个测试常量），但 Gitleaks 的判断并没有错：
+**仓库里的固定密钥 = 每一个 clone 里都有一份密钥**。
+
+修法不是加白名单（白名单会让真正的泄漏从缝里钻过去），而是**让仓库里根本不出现密钥字面量**：
+
+| 位置 | 改法 |
+|---|---|
+| `frontend/playwright.config.ts` | 每次运行用 `randomBytes(32).toString('hex')` 生成签名密钥（外部仍可用 `MINUTESTRACE_JWT_SECRET` 覆盖，且必须 ≥32 字符） |
+| `backend/tests/conftest.py` | `secrets.token_hex(32)`，每次测试运行一把新钥匙 |
+| `backend/eval/{run_eval,benchmark,benchmark_dashboard}.py` | 同上，`os.environ.setdefault(...)` 保留外部覆盖能力 |
+
+顺手把这三个文件里的固定密钥字面量一并清掉——**否则将来谁碰一下这些文件，Gitleaks 就会再次误报**。
+
 ### 实测
 
 | 场景 | 修复前 | 修复后 |

@@ -36,6 +36,7 @@ import argparse
 import json
 import math
 import os
+import secrets
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -209,7 +210,9 @@ def main() -> None:
         temporary = tempfile.TemporaryDirectory(prefix="mt-eval-")
         os.environ["MINUTESTRACE_DATABASE_URL"] = f"sqlite:///{(Path(temporary.name) / 'eval.db').as_posix()}"
     os.environ.setdefault("MINUTESTRACE_STORAGE_DIR", str(Path(temporary.name if temporary else ".") / "uploads"))
-    os.environ.setdefault("MINUTESTRACE_JWT_SECRET", "eval-secret-with-enough-entropy-0123456789")
+    # A fresh signing key per run: a fixed key in the repository is a key
+# in every clone of it, and the secret scanner reads it as a leak.
+    os.environ.setdefault("MINUTESTRACE_JWT_SECRET", secrets.token_hex(32))
     os.environ.setdefault("MINUTESTRACE_LLM_API_KEY", "")
     os.environ.setdefault("MINUTESTRACE_ENVIRONMENT", "development")
 
