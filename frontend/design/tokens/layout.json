@@ -1,0 +1,8 @@
+{
+  "$comment": "布局常量。侧栏宽度与内容最大宽度放在令牌里，响应式断点直接引用，改宽度不需要翻遍样式表。",
+  "layout": {
+    "rail-width": "264px",
+    "content-max": "1440px",
+    "topbar-height": "72px"
+  }
+}

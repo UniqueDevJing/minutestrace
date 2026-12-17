@@ -1,3 +1,4 @@
+import { translate } from './design/i18n'
 const API_BASE = '/minutestrace/api'
 
 export const session = {
@@ -18,32 +19,32 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     if (!location.pathname.endsWith('/login')) location.href = '/minutestrace/login'
   }
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({ detail: '请求失败' }))
-    throw new Error(payload.detail || `请求失败（${response.status}）`)
+    const payload = await response.json().catch(() => ({ detail: translate('请求失败') }))
+    throw new Error(payload.detail || translate('请求失败（{p0}）', { p0: response.status }))
   }
   return response.json()
 }
 
 export async function downloadExport(meetingId: number, format: 'docx' | 'pdf' | 'md') {
   const response = await fetch(`${API_BASE}/meetings/${meetingId}/export?format=${format}`, { headers: { Authorization: `Bearer ${session.token}` } })
-  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || '导出失败')
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || translate('导出失败'))
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `会议纪要.${format}`
+  anchor.download = translate('会议纪要.{p0}', { p0: format })
   anchor.click()
   URL.revokeObjectURL(url)
 }
 
 export async function downloadActionItems(meetingId: number, format: 'csv' | 'md' | 'json' = 'csv') {
   const response = await fetch(`${API_BASE}/action-items/export?format=${format}&meeting_id=${meetingId}`, { headers: { Authorization: `Bearer ${session.token}` } })
-  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || '行动项导出失败')
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || translate('行动项导出失败'))
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `行动项导出.${format}`
+  anchor.download = translate('行动项导出.{p0}', { p0: format })
   anchor.click()
   URL.revokeObjectURL(url)
 }

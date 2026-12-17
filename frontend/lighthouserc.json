@@ -1,0 +1,55 @@
+{
+  "ci": {
+    "collect": {
+      "startServerCommand": "npm run preview -- --host 127.0.0.1 --port 4173 --strictPort",
+      "startServerReadyPattern": "Local",
+      "url": [
+        "http://127.0.0.1:4173/minutestrace/login",
+        "http://127.0.0.1:4173/minutestrace/"
+      ],
+      "numberOfRuns": 3,
+      "settings": {
+        "preset": "desktop",
+        "chromeFlags": "--no-sandbox --disable-dev-shm-usage --disable-gpu",
+        "onlyCategories": ["performance", "accessibility", "best-practices"]
+      }
+    },
+    "assert": {
+      "assertions": {
+        "categories:performance": ["error", { "minScore": 0.9 }],
+        "categories:accessibility": ["error", { "minScore": 1 }],
+        "categories:best-practices": ["warn", { "minScore": 0.9 }],
+
+        "first-contentful-paint": ["error", { "maxNumericValue": 2000 }],
+        "largest-contentful-paint": ["error", { "maxNumericValue": 2000 }],
+        "total-blocking-time": ["error", { "maxNumericValue": 200 }],
+        "cumulative-layout-shift": ["error", { "maxNumericValue": 0.05 }],
+
+        "font-display-insight": "error",
+        "viewport-insight": "error",
+        "color-contrast": "error",
+        "html-has-lang": "error",
+        "document-title": "error",
+        "aria-allowed-attr": "error",
+        "aria-valid-attr-value": "error",
+        "image-alt": "error",
+        "label": "error",
+        "button-name": "error",
+        "link-name": "error",
+
+        "canonical": "off",
+        "robots-txt": "off",
+        "offline-start-url": "off",
+        "service-worker": "off",
+        "splash-screen": "off",
+        "themed-omnibox": "off",
+        "maskable-icon": "off",
+        "content-width": "off"
+      }
+    },
+    "upload": {
+      "target": "filesystem",
+      "outputDir": "./.lighthouseci"
+    }
+  }
+}
