@@ -42,11 +42,32 @@ jobs:
           PYTHONPATH=backend pytest backend/tests -q \
             --cov=backend/app --cov-report=term-missing
 
+      - name: Retrieval quality gate
+        # Recall@10 / MRR / refusal accuracy must not regress.  The
+        # thresholds match UPGRADE_PLAN_20261216.md §5.5.
+        run: |
+          PYTHONPATH=backend python backend/eval/run_eval.py \
+            --dataset backend/eval/datasets/retrieval_qa.jsonl \
+            --json backend/eval/results/retrieval_ci.json
+          PYTHONPATH=backend python backend/eval/check_gates.py \
+            --report backend/eval/results/retrieval_ci.json
+
+      - name: Performance regression gate
+        # The cross-meeting search must stay inside the budget at the
+        # reference corpus size.  A regression here means the retrieval
+        # path started rebuilding the corpus again.
+        run: |
+          PYTHONPATH=backend python backend/eval/benchmark.py \
+            --meetings 100 --items 8 --segments 60 --queries 10 \
+            --json backend/eval/results/perf_ci.json
+          PYTHONPATH=backend python backend/eval/check_gates.py \
+            --perf backend/eval/results/perf_ci.json
+
       - name: Dependency vulnerability audit
         run: pip-audit -r backend/requirements.txt
 
   frontend:
-    name: Frontend build, audit, browser E2E
+    name: Frontend build, design gates, browser E2E
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -66,15 +87,58 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Frontend install and build (vue-tsc type check included)
+      - name: Frontend install
         working-directory: frontend
-        run: npm ci --ignore-scripts && npm run build
+        run: npm ci --ignore-scripts
+
+      - name: Design token gate
+        # The committed token artefacts must match the token sources.  Without
+        # this a hand-edited tokens.css would silently ship.
+        working-directory: frontend
+        run: npm run check:tokens
+
+      - name: Token contrast gate
+        # Every foreground/background pair the design system supports has to
+        # reach WCAG AA (4.5:1) in both themes.
+        working-directory: frontend
+        run: npm run check:contrast
+
+      - name: Frontend build (vue-tsc type check included)
+        working-directory: frontend
+        run: npm run build
+
+      - name: i18n coverage gate
+        # No piece of interface copy may stay outside the message catalogues,
+        # and the English catalogue has to cover every Chinese key.
+        working-directory: frontend
+        run: npm run check:i18n
+
+      - name: Bundle budget gate
+        # First-screen JavaScript <= 120 kB gzip, CSS <= 25 kB gzip, and no
+        # cross-origin font request.
+        working-directory: frontend
+        run: npm run check:budget
 
       - name: Frontend dependency audit
         working-directory: frontend
         run: npm audit --audit-level=high
 
-      - name: Browser regression (closure E2E)
+      - name: Lighthouse budget gate
+        # LCP <= 2.0 s, TBT <= 200 ms, CLS <= 0.05 and a clean accessibility
+        # score on the public first screen.
+        working-directory: frontend
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npx lhci autorun --config=lighthouserc.json
+
+      - name: Upload Lighthouse report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lighthouse-report
+          path: frontend/.lighthouseci
+          if-no-files-found: ignore
+
+      - name: Browser regression (closure E2E, accessibility, vitals)
         working-directory: frontend
         run: |
           ./node_modules/.bin/playwright install --with-deps chromium
