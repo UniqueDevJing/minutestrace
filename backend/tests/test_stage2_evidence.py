@@ -42,7 +42,9 @@ def test_fallback_facts_bind_segments_and_never_infer_owner():
     assert all(fact["segment_ids"] for fact in facts)
     actions = {fact["segment_ids"][0]: fact for fact in facts if fact["kind"] == "action"}
     assert actions[2]["owner"] == "周岚" and "周五" in actions[2]["due"]
-    assert actions[3]["owner"] == "待确认"  # speaker is not the owner by default
+    # An owner that the transcript never assigns stays *unassigned* -- an
+    # empty value plus the needs_confirmation flag, not a magic word.
+    assert actions[3]["owner"] == ""  # speaker is not the owner by default
     assert actions[4]["owner"] == "陈舟"
     assert any(fact["kind"] == "decision" and fact["segment_ids"] == [1] for fact in facts)
     assert any(fact["kind"] == "risk" and fact["segment_ids"] == [5] for fact in facts)
@@ -75,9 +77,9 @@ def test_chunking_long_meeting_with_overlap_and_no_truncation():
 
 def test_compose_and_owner_enforcement_and_metrics():
     facts = [
-        {"text": "决定上线", "kind": "decision", "segment_ids": [1], "owner": "待确认", "due": "待确认"},
+        {"text": "决定上线", "kind": "decision", "segment_ids": [1], "owner": "", "due": ""},
         {"text": "完成校验", "kind": "action", "segment_ids": [2], "owner": "王五", "due": "周五前"},
-        {"text": "完成检查", "kind": "action", "segment_ids": [3], "owner": "周岚", "due": "待确认"},
+        {"text": "完成检查", "kind": "action", "segment_ids": [3], "owner": "周岚", "due": ""},
     ]
     content = compose_minutes_from_facts(facts, "评审")
     segments_by_id = {
@@ -87,7 +89,7 @@ def test_compose_and_owner_enforcement_and_metrics():
     }
     changes = enforce_owner_evidence(content, segments_by_id)
     assert changes == [{"index": 0, "rejected_owner": "王五"}]
-    assert content["action_items"][0]["owner"] == "待确认"
+    assert content["action_items"][0]["owner"] == ""
     assert content["action_items"][0]["needs_confirmation"] is True
     assert content["action_items"][1]["owner"] == "周岚"
     metrics = evidence_metrics(content, {1, 2, 3}, {1, 2, 3})
@@ -178,7 +180,7 @@ def test_generation_pipeline_facts_metrics_and_pending_owner(client, auth):
     assert content["_meta"]["fact_count"] == len(content["facts"])
     assert content["_meta"]["chunks"] == 1
     owners = {item["text"]: item for item in content["action_items"]}
-    pending = [item for item in owners.values() if item["owner"] == "待确认"]
+    pending = [item for item in owners.values() if not item["owner"]]
     assert pending and pending[0]["needs_confirmation"] is True
     assert any(item["owner"] == "周岚" for item in owners.values())
 
@@ -210,7 +212,9 @@ def test_speaker_confidence_unknown_without_evidence(client, auth):
         client, auth, "[00:01] 这是一段没有说话人标注的转写。\n", participants=("林澄", "周岚"),
     )
     items = client.post(f"/meetings/{meeting_id}/speaker-suggestions", headers=auth).json()["items"]
-    assert items and items[0]["suggested_name"] == "待确认"
+    # No name evidence means no suggestion -- the value stays empty and the
+    # confidence stays unknown.
+    assert items and items[0]["suggested_name"] == ""
     assert items[0]["confidence"] is None  # unknown, not a fabricated 0.72
     assert items[0]["source"] == "none"
 

@@ -12,14 +12,16 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .application.authorization import hash_password, verify_password
 from .config import get_settings
+from .due_dates import resolve_due_date
 from .evidence import enforce_owner_evidence, evidence_metrics, fallback_facts
 from .models import (
     ActionItem, AgentRun, AgentStep, AiModelConfig, Department,
     EmployeeProfile, Job, Meeting, MeetingAsset, MinutesVersion, PromptTemplate,
     TranscriptSegment, User,
 )
-from .security import hash_password, verify_password
+from .owners import owner_user_map, resolve_owner_id
 from .utils import digest_text, json_dumps
 
 
@@ -33,7 +35,7 @@ DEMO_MEETINGS = [
             ("陈舟", "后端需要把 segment id 固化到纪要版本，避免后续编辑导致引用失效。"),
             ("林澄", "确认由陈舟在周五前完成证据引用校验，并补一组并发测试。"),
             ("周岚", "我负责周四前完成纪要版本对比页面和移动端检查。"),
-            ("陈舟", "风险是模型可能返回不存在的 segment id，后端必须过滤并标记待确认。"),
+            ("陈舟", "风险是模型可能返回不存在的 segment id，后端必须过滤并标记为未确认。"),
             ("林澄", "决定所有 Agent 修订先进入人工确认，不能直接覆盖正式纪要。"),
             ("周岚", "导出先支持 Word，PDF 中文字体在部署环境确认后开放。"),
         ],
@@ -52,7 +54,7 @@ DEMO_MEETINGS = [
             ("林澄", "确认下季度优先做新手路径，目标是把首个有效纪要时间降到十分钟。"),
             ("许哲", "我负责埋点方案和漏斗看板，周三前提交第一版字段清单。"),
             ("顾言", "风险是只看点击率会忽略纪要是否真的被复用，需要补充回访指标。"),
-            ("沈禾", "待确认是否把客户成功团队纳入每周复盘，先做两周试点。"),
+            ("沈禾", "还没定是否把客户成功团队纳入每周复盘，先做两周试点。"),
         ],
         "version_status": "waiting_human", "summary": "会议确认以新手路径作为下一季度首要增长实验，并要求同时跟踪纪要复用率与回访结果。",
         "topics": [("增长实验", "围绕首个有效纪要设计连续引导", [0, 1, 2]), ("指标补充", "新增复用率和回访指标", [4, 5])],
@@ -133,7 +135,7 @@ def _content(item: dict, segment_ids: list[int], segments: list[TranscriptSegmen
         content["facts"] = fallback_facts(transcript, set(item["participants"]))
         # Demo content obeys the same owner-evidence rule as generated
         # minutes: an authored owner the cited segment never assigned is
-        # shown as 待确认, not presented as fact.
+        # left unassigned and flagged, not presented as fact.
         enforce_owner_evidence(content, {row["id"]: row for row in transcript})
     content["_meta"] = {"generation_source": "demo_seed", "provider_status": "not_applicable"}
     return content
@@ -168,8 +170,12 @@ def _seed_meeting(db: Session, settings, owner: User, item: dict) -> Meeting:
             db.add(version); db.flush()
             from .utils import json_loads as _loads
             guarded_actions = _loads(version.content_json, {}).get("action_items") or []
+            owner_map = owner_user_map(db)
+            anchor = meeting.starts_at.date()
             for (text, _authored_owner, due, indexes), guarded in zip(item["actions"], guarded_actions):
-                db.add(ActionItem(meeting_id=meeting.id, minutes_version_id=version.id, title=text, owner_name=guarded.get("owner") or "待确认", due_text=due, status="done" if item["key"] == "customer-success" and text.startswith("完成") else "open", evidence_json=json_dumps([segment_ids[index] for index in indexes if index < len(segment_ids)])))
+                owner = str(guarded.get("owner") or "")[:80]
+                due_text = str(due or "")[:80]
+                db.add(ActionItem(meeting_id=meeting.id, minutes_version_id=version.id, title=text, owner_name=owner, owner_id=resolve_owner_id(owner, owner_map), due_text=due_text, due_date=resolve_due_date(due_text, anchor), needs_confirmation=bool(guarded.get("needs_confirmation")) or not owner or not due_text, status="done" if item["key"] == "customer-success" and text.startswith("完成") else "open", evidence_json=json_dumps([segment_ids[index] for index in indexes if index < len(segment_ids)])))
         if not db.scalar(select(AgentRun).where(AgentRun.meeting_id == meeting.id)):
             run_status = "waiting_human" if item["version_status"] == "waiting_human" else "approved"
             # Score is computed from the seeded document's actual evidence
@@ -215,7 +221,7 @@ def _seed_once(db: Session) -> None:
     for purpose, (model, base_url) in model_defaults.items():
         if not db.scalar(select(AiModelConfig).where(AiModelConfig.purpose == purpose)):
             db.add(AiModelConfig(purpose=purpose, model=model, base_url=base_url))
-    prompt_defaults = {"fact_extraction": ("事实提取", "把转写拆成原子事实，每条绑定真实 segment id；owner 只在明确指派时填写，否则待确认，禁止推断。只输出 JSON。"), "minutes_generation": ("纪要生成", "你是会议纪要提取器。只记录转写中出现的事实。负责人或日期不明确时写待确认。每一项必须引用真实 segment id。只输出 JSON。"), "minutes_review": ("纪要审查", "对照转写审查纪要。分别检查完整性、可落实性和无来源事实。只输出 {issues:[{field,index,severity,message}]} JSON。"), "minutes_revision": ("纪要修订", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失负责人或日期写待确认。输出完整纪要 JSON。"), "speaker_matching": ("说话人匹配", "根据参会人名单和转写片段，建议 speaker_label 对应的人。只能从参会人名单中选择，无法判断时使用待确认。只输出 JSON。")}
+    prompt_defaults = {"fact_extraction": ("事实提取", "把转写拆成原子事实，每条绑定真实 segment id；owner 只在明确指派时填写，否则留空并置 needs_confirmation=true，禁止推断。只输出 JSON。"), "minutes_generation": ("纪要生成", "你是会议纪要提取器。只记录转写中出现的事实。负责人或日期不明确时留空并置 needs_confirmation=true。每一项必须引用真实 segment id。只输出 JSON。"), "minutes_review": ("纪要审查", "对照转写审查纪要。分别检查完整性、可落实性和无来源事实。只输出 {issues:[{field,index,severity,message}]} JSON。"), "minutes_revision": ("纪要修订", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失负责人或日期留空并置 needs_confirmation=true。输出完整纪要 JSON。"), "speaker_matching": ("说话人匹配", "根据参会人名单和转写片段，建议 speaker_label 对应的人。只能从参会人名单中选择，无法判断时 suggested_name 留空。只输出 JSON。")}
     for purpose, (name, template) in prompt_defaults.items():
         if not db.scalar(select(PromptTemplate).where(PromptTemplate.purpose == purpose, PromptTemplate.version == 1)):
             db.add(PromptTemplate(purpose=purpose, version=1, name=name, template=template, created_by=admin.id if admin else None))

@@ -6,7 +6,9 @@ evidence/owner enforcement -> coverage metrics.
 
 Everything here is pure/deterministic so it can be unit-tested without a
 provider.  The governing rule: a claim, owner or due date that cannot be
-traced to cited segment text is marked 待确认, never inferred.
+traced to cited segment text is left *unassigned* and flagged with
+``needs_confirmation`` -- never inferred, and never encoded as a magic
+word that downstream code has to match against.
 """
 
 from __future__ import annotations
@@ -14,7 +16,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
-PENDING = "待确认"
+#: An unassigned owner/due.  The flag next to it (``needs_confirmation``)
+#: is what says "a human still has to fill this in"; the empty string is
+#: what the database stores.
+PENDING = ""
 MINUTES_FIELDS = ("topics", "decisions", "action_items", "open_questions", "risks")
 
 _DECISION_WORDS = ("决定", "确认", "同意", "采用", "通过")
@@ -65,7 +70,7 @@ def _extract_owner(text: str, speaker: str | None, known_names: set[str]) -> str
     for name in sorted(known_names, key=len, reverse=True):
         if name and (f"由{name}" in text or f"{name}负责" in text or f"{name}牵头" in text):
             return name
-    if speaker and speaker != PENDING and any(marker in text for marker in _SELF_ASSIGN):
+    if speaker and any(marker in text for marker in _SELF_ASSIGN):
         return speaker
     return PENDING
 
@@ -180,7 +185,7 @@ def dedupe_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
             dict.fromkeys(existing["segment_ids"] + list(fact.get("segment_ids") or []))
         )
         for field in ("owner", "due"):
-            if existing.get(field) in (None, "", PENDING) and fact.get(field) not in (None, "", PENDING):
+            if not existing.get(field) and fact.get(field):
                 existing[field] = fact[field]
     return [merged[key] for key in order]
 
@@ -221,10 +226,10 @@ def compose_minutes_from_facts(facts: list[dict[str, Any]], title: str) -> dict[
         "action_items": [
             {
                 "text": fact["text"],
-                "owner": fact.get("owner") or PENDING,
-                "due": fact.get("due") or PENDING,
+                "owner": fact.get("owner") or "",
+                "due": fact.get("due") or "",
                 "evidence_segment_ids": list(fact["segment_ids"]),
-                "needs_confirmation": (fact.get("owner") or PENDING) == PENDING,
+                "needs_confirmation": not (fact.get("owner") and fact.get("due")),
             }
             for fact in by_kind.get("action", [])
         ],
@@ -248,7 +253,7 @@ def owner_is_evidenced(
     A mere mention of the name, or being the speaker of an action sentence
     without self-assignment language, is not evidence of ownership.
     """
-    if not owner or owner == PENDING:
+    if not owner:
         return False
     for segment_id in evidence_ids:
         segment = segments_by_id.get(segment_id)
@@ -266,11 +271,11 @@ def owner_is_evidenced(
 def enforce_owner_evidence(
     content: dict[str, Any], segments_by_id: dict[int, dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Force unevidenced owners to 待确认 (in place); return what changed."""
+    """Clear unevidenced owners (in place); return what changed."""
     changes: list[dict[str, Any]] = []
     for index, item in enumerate(content.get("action_items") or []):
         owner = str(item.get("owner") or PENDING)
-        if owner == PENDING:
+        if not owner:
             item["needs_confirmation"] = True
             continue
         if owner_is_evidenced(owner, list(item.get("evidence_segment_ids") or []), segments_by_id):
@@ -282,7 +287,7 @@ def enforce_owner_evidence(
         if fact.get("kind") != "action":
             continue
         owner = str(fact.get("owner") or PENDING)
-        if owner != PENDING and not owner_is_evidenced(
+        if owner and not owner_is_evidenced(
             owner, list(fact.get("segment_ids") or []), segments_by_id
         ):
             fact["owner"] = PENDING
@@ -291,7 +296,7 @@ def enforce_owner_evidence(
 
 
 def due_is_evidenced(due, evidence_ids, segments_by_id):
-    if not due or due == PENDING: return False
+    if not due: return False
     return any(due in str(segments_by_id.get(i,{}).get("text") or "") for i in evidence_ids)
 
 
@@ -299,7 +304,7 @@ def enforce_due_evidence(content, segments_by_id):
     changes=[]
     for index,item in enumerate(content.get("action_items") or []):
         due=str(item.get("due") or PENDING)
-        if due != PENDING and not due_is_evidenced(due, list(item.get("evidence_segment_ids") or []), segments_by_id):
+        if due and not due_is_evidenced(due, list(item.get("evidence_segment_ids") or []), segments_by_id):
             changes.append({"index":index,"rejected_due":due}); item["due"]=PENDING; item["needs_confirmation"]=True
     return changes
 
@@ -361,6 +366,6 @@ def evidence_metrics(
         "facts_with_evidence": facts_with_evidence,
         "fact_coverage": round(facts_with_evidence / len(facts), 4) if facts else None,
         "action_items_pending_owner": sum(
-            1 for item in action_items if (item.get("owner") or PENDING) == PENDING
+            1 for item in action_items if not item.get("owner")
         ),
     }

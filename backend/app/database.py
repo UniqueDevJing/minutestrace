@@ -36,6 +36,23 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     apply_migrations(engine)
+    _backfill_derived_columns()
+
+
+def _backfill_derived_columns() -> None:
+    """Fill the derived columns of rows written before the Phase 2 schema.
+
+    The backfill is convergent -- it only touches rows whose derived value
+    is still missing -- so it is cheap on every start and does its work
+    exactly once on an installation that predates the change.
+    """
+    from .backfill import backfill_derived_columns
+
+    session = SessionLocal()
+    try:
+        backfill_derived_columns(session)
+    finally:
+        session.close()
 
 
 # --- Schema migrations -----------------------------------------------------
@@ -60,19 +77,148 @@ _MIGRATION_COLUMNS: dict[str, dict[str, str]] = {
         # then tightened to NOT NULL on MySQL.
         "confidence": "FLOAT NULL",
     },
+    "mt_ai_call_log": {
+        # Cost accounting + request correlation (Phase 0 observability).
+        "cost_micros": "INTEGER NOT NULL DEFAULT 0",
+        "cost_known": "BOOLEAN NOT NULL DEFAULT 1",
+        "request_id": "VARCHAR(64) NOT NULL DEFAULT ''",
+        "trace_id": "VARCHAR(64) NOT NULL DEFAULT ''",
+        "retries": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "mt_action_item": {
+        # Phase 2: the "待确认" sentinel becomes a flag, and the spoken
+        # deadline / owner name gain the derived columns that make
+        # "逾期" and "我负责的" answerable in SQL.
+        "needs_confirmation": "BOOLEAN NOT NULL DEFAULT 0",
+        "owner_id": "INTEGER NULL",
+        "due_date": "DATE NULL",
+    },
+    "mt_minutes_item": {
+        "owner_id": "INTEGER NULL",
+        "due_date": "DATE NULL",
+        "evidence_count": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "mt_search_chunk": {
+        "owner_id": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "mt_search_posting": {
+        "owner_id": "INTEGER NOT NULL DEFAULT 0",
+        "doc_len": "INTEGER NOT NULL DEFAULT 0",
+    },
 }
 _MIGRATION_UNIQUE_INDEXES = (
     ("uq_mt_segment_meeting_version_ordinal", "mt_transcript_segment", "meeting_id, version, ordinal"),
     ("uq_mt_minutes_meeting_version", "mt_minutes_version", "meeting_id, version"),
     ("uq_mt_agent_step_run_sequence", "mt_agent_step", "run_id, sequence"),
 )
-SCHEMA_VERSION = 2
+_MIGRATION_INDEXES = (
+    ("ix_mt_ai_call_log_request_id", "mt_ai_call_log", "request_id"),
+    ("ix_mt_minutes_version_status", "mt_minutes_version", "status"),
+    ("ix_mt_minutes_version_meeting_status_version", "mt_minutes_version", "meeting_id, status, version"),
+    ("ix_mt_agent_run_minutes_version", "mt_agent_run", "minutes_version_id"),
+    ("ix_mt_agent_run_status_created", "mt_agent_run", "status, created_at"),
+    ("ix_mt_action_item_status_created", "mt_action_item", "status, created_at"),
+    ("ix_mt_action_item_status_due", "mt_action_item", "status, due_date"),
+    ("ix_mt_action_item_owner_id", "mt_action_item", "owner_id"),
+    ("ix_mt_action_item_needs_confirmation", "mt_action_item", "needs_confirmation"),
+    ("ix_mt_action_item_minutes_version", "mt_action_item", "minutes_version_id"),
+    ("ix_mt_transcript_segment_current", "mt_transcript_segment", "meeting_id, version, is_current"),
+    ("ix_mt_meeting_owner_starts_at", "mt_meeting", "owner_id, starts_at"),
+    ("ix_mt_minutes_item_meeting_field", "mt_minutes_item", "meeting_id, field"),
+    ("ix_mt_evidence_link_meeting_segment", "mt_evidence_link", "meeting_id, segment_id"),
+    ("ix_mt_search_posting_term_owner", "mt_search_posting", "term, owner_id, chunk_id, tf, doc_len, meeting_id"),
+    ("ix_mt_search_posting_owner_id", "mt_search_posting", "owner_id"),
+    ("ix_mt_search_chunk_owner_len", "mt_search_chunk", "owner_id, token_count"),
+)
+
+#: Indexes that a newer index already covers.  They are dropped instead of
+#: being kept: a shorter prefix of another index only costs write
+#: amplification and disk, and the postings table is the biggest one.
+_MIGRATION_DROP_INDEXES = (
+    ("ix_mt_search_posting_term", "mt_search_posting"),
+    ("ix_mt_search_chunk_owner_id", "mt_search_chunk"),
+    ("ix_mt_search_chunk_minutes_version_id", "mt_search_chunk"),
+    ("ix_mt_action_item_status", "mt_action_item"),
+    ("ix_mt_agent_run_status", "mt_agent_run"),
+    ("ix_mt_ai_call_log_purpose", "mt_ai_call_log"),
+    ("ix_mt_meeting_owner_id", "mt_meeting"),
+    ("ix_mt_minutes_version_meeting_id", "mt_minutes_version"),
+    ("ix_mt_transcript_segment_meeting_id", "mt_transcript_segment"),
+    ("ix_mt_minutes_item_meeting_id", "mt_minutes_item"),
+    ("ix_mt_minutes_item_minutes_version_id", "mt_minutes_item"),
+    ("ix_mt_minutes_item_owner_due", "mt_minutes_item"),
+    ("ix_mt_minutes_item_due", "mt_minutes_item"),
+    ("ix_mt_evidence_link_meeting_id", "mt_evidence_link"),
+    ("ix_mt_evidence_link_minutes_item_id", "mt_evidence_link"),
+    ("ix_mt_corpus_version_meeting_id", "mt_corpus_version"),
+)
+
+SCHEMA_VERSION = 4
+
+
+def _applied_versions(bind) -> set[int]:
+    """The schema versions this database has already been migrated to."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(bind)
+    if "mt_schema_version" not in set(inspector.get_table_names()):
+        return set()
+    with bind.connect() as connection:
+        rows = connection.execute(text("SELECT version FROM mt_schema_version")).scalars().all()
+    return {int(row) for row in rows}
+
+
+def _phase2_data_migration(connection, tables: set[str]) -> None:
+    """The data fixes the Phase 2 columns need, applied exactly once.
+
+    * The "待确认" sentinel leaves the database: the stored value becomes
+      empty and the flag carries the meaning.
+    * The inverted index carries the owner and the document length of
+      every posting.  Rows written before those columns existed hold 0,
+      which would make the permission filter match nothing at all, so
+      both values are copied from the rows they were derived from.
+    """
+    from sqlalchemy import text
+
+    from .utils import PENDING_LABEL
+
+    if "mt_action_item" in tables:
+        connection.execute(
+            text("UPDATE mt_action_item SET owner_name = '' WHERE owner_name = :pending"),
+            {"pending": PENDING_LABEL},
+        )
+        connection.execute(
+            text("UPDATE mt_action_item SET due_text = '' WHERE due_text = :pending"),
+            {"pending": PENDING_LABEL},
+        )
+        connection.execute(text(
+            "UPDATE mt_action_item SET needs_confirmation = 1 "
+            "WHERE TRIM(COALESCE(owner_name, '')) = '' OR TRIM(COALESCE(due_text, '')) = ''"
+        ))
+    if "mt_search_chunk" in tables:
+        connection.execute(text(
+            "UPDATE mt_search_chunk SET owner_id = COALESCE("
+            "(SELECT m.owner_id FROM mt_meeting m WHERE m.id = mt_search_chunk.meeting_id), 0) "
+            "WHERE owner_id = 0"
+        ))
+    if "mt_search_posting" in tables:
+        connection.execute(text(
+            "UPDATE mt_search_posting SET owner_id = COALESCE("
+            "(SELECT m.owner_id FROM mt_meeting m WHERE m.id = mt_search_posting.meeting_id), 0) "
+            "WHERE owner_id = 0"
+        ))
+        connection.execute(text(
+            "UPDATE mt_search_posting SET doc_len = COALESCE("
+            "(SELECT c.token_count FROM mt_search_chunk c WHERE c.id = mt_search_posting.chunk_id), 0) "
+            "WHERE doc_len = 0"
+        ))
 
 
 def apply_migrations(bind) -> None:
     from sqlalchemy import inspect, text
     from sqlalchemy.exc import IntegrityError, OperationalError
 
+    applied = _applied_versions(bind)
     inspector = inspect(bind)
     tables = set(inspector.get_table_names())
     with bind.begin() as connection:
@@ -113,6 +259,34 @@ def apply_migrations(bind) -> None:
                     f"无法创建唯一索引 {index_name}：{table}({columns}) 存在重复数据，"
                     "请先备份并清理重复行后重启"
                 ) from exc
+        for index_name, table, columns in _MIGRATION_INDEXES:
+            if table not in tables:
+                continue
+            inspector = inspect(bind)
+            known = {item["name"] for item in inspector.get_indexes(table)}
+            if index_name in known:
+                continue
+            try:
+                connection.execute(text(f"CREATE INDEX {index_name} ON {table} ({columns})"))
+            except (IntegrityError, OperationalError):
+                # A non-unique index failing to create must not block boot:
+                # it only affects performance, never correctness.
+                pass
+        # Indexes that a longer one already covers are dropped: they only
+        # cost write amplification and disk.
+        for index_name, table in _MIGRATION_DROP_INDEXES:
+            if table not in tables:
+                continue
+            inspector = inspect(bind)
+            known = {item["name"] for item in inspector.get_indexes(table)}
+            if index_name not in known:
+                continue
+            try:
+                connection.execute(text(f"DROP INDEX {index_name}"))
+            except (IntegrityError, OperationalError):
+                pass
+        if SCHEMA_VERSION not in applied:
+            _phase2_data_migration(connection, tables)
         connection.execute(
             text(
                 "CREATE TABLE IF NOT EXISTS mt_schema_version "

@@ -8,9 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
+from .infrastructure.llm.pricing import estimate_cost_micros
 from .models import AiCallLog, AiModelConfig, PromptTemplate
+from .observability.context import get_request_id, get_trace_id
+from .observability.logging import get_logger
+from .observability.metrics import record_llm_call
 from .schemas import FactsExtraction, MinutesContent, ReviewIssues, SpeakerSuggestions
 from .url_policy import validate_provider_url
+
+logger = get_logger("minutestrace.llm")
 
 # Prompt-injection isolation (stage 2).  Transcript/minutes text is
 # attacker-controlled data (any participant can say "ignore previous
@@ -28,6 +34,10 @@ INJECTION_GUARD = (
 )
 _FENCE_OPEN = "<<<UNTRUSTED_DATA>>>"
 _FENCE_CLOSE = "<<<END_UNTRUSTED_DATA>>>"
+
+#: The model purpose that holds the *second* model used for the
+#: side-by-side comparison on the review page.
+COMPARE_PURPOSE = "minutes_review_compare"
 
 
 def fence_untrusted(payload: Any) -> str:
@@ -76,12 +86,32 @@ class QwenClient:
         )
         return template.template if template else fallback
 
+    def explicit_model_settings(self, purpose: str) -> tuple[str, str]:
+        """The model configured for exactly this purpose, or nothing.
+
+        ``model_settings`` falls back to the global default, which is right
+        for the normal path but wrong for the comparison model: comparing
+        the default model with itself would produce a difference report
+        that says "no differences" no matter what the second model is
+        capable of.  The comparison therefore refuses to run unless a
+        second model has actually been configured.
+        """
+        config = self.db.scalar(
+            select(AiModelConfig).where(
+                AiModelConfig.purpose == purpose, AiModelConfig.enabled.is_(True)
+            )
+        )
+        if not config:
+            return "", ""
+        return config.model, config.base_url
+
     def json_call(
         self,
         purpose: str,
         system: str,
         user: str,
         response_schema: type[BaseModel] | None = None,
+        model_purpose: str | None = None,
     ) -> dict[str, Any] | None:
         self.last_call_status = "unavailable"
         self.last_call_error = ""
@@ -95,7 +125,7 @@ class QwenClient:
                 self.last_call_error = "未配置模型 API 密钥"
                 error = self.last_call_error
                 return None
-            model, base_url = self.model_settings(purpose)
+            model, base_url = self.model_settings(model_purpose or purpose)
             if not model or not base_url:
                 self.last_call_error = "模型配置不可用"
                 error = self.last_call_error
@@ -152,19 +182,128 @@ class QwenClient:
             self.last_call_error = error
             return None
         finally:
-            self.db.add(
-                AiCallLog(
-                    meeting_id=self.meeting_id,
-                    purpose=purpose,
-                    model=model,
-                    success=success,
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    duration_ms=int((time.perf_counter() - started) * 1000),
-                    error=error,
-                )
+            self._record_call_log(
+                purpose=purpose,
+                model=model,
+                success=success,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                error=error,
             )
-            self.db.commit()
+
+    # ------------------------------------------------------------------
+    # Call log persistence
+    # ------------------------------------------------------------------
+    def _record_call_log(
+        self,
+        *,
+        purpose: str,
+        model: str,
+        success: bool,
+        prompt_tokens: int,
+        completion_tokens: int,
+        duration_ms: int,
+        error: str,
+    ) -> None:
+        """Persist one :class:`AiCallLog` row.
+
+        The log must not commit the caller's transaction.  The previous
+        implementation called ``self.db.commit()`` in a ``finally`` block,
+        which committed *whatever the caller had pending* -- a latent
+        production bug that no local test could catch because the outer
+        transaction is short-lived in tests.
+
+        On MySQL the row is written through an independent session so the
+        log survives even when the business transaction rolls back: a model
+        call that happened is worth recording precisely because the work
+        around it failed.  On SQLite (tests, local dev) a second connection
+        would block on the outer transaction's write lock, so the row is
+        attached to the caller's session instead.
+        """
+        cost_micros, cost_known = estimate_cost_micros(model, prompt_tokens, completion_tokens)
+        request_id = get_request_id() or ""
+        trace_id = get_trace_id() or ""
+        fields = {
+            "meeting_id": self.meeting_id,
+            "purpose": purpose,
+            "model": model,
+            "success": success,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "duration_ms": duration_ms,
+            "error": error,
+            "cost_micros": cost_micros,
+            "cost_known": cost_known,
+            "request_id": request_id,
+            "trace_id": trace_id,
+            "retries": 0,
+        }
+
+        record_llm_call(
+            purpose,
+            model,
+            "success" if success else "failure",
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cost_micros=cost_micros,
+        )
+
+        if not success and error:
+            logger.warning(
+                "llm_call_failed",
+                extra={
+                    "purpose": purpose,
+                    "model": model,
+                    "duration_ms": duration_ms,
+                    "error_type": "provider_error",
+                },
+            )
+
+        independent = self._independent_session()
+        if independent is not None:
+            try:
+                with independent:
+                    independent.add(AiCallLog(**fields))
+                    independent.commit()
+                return
+            except Exception as exc:  # pragma: no cover - depends on the DB
+                logger.warning(
+                    "llm_call_log_write_failed",
+                    extra={"purpose": purpose, "error_type": type(exc).__name__},
+                )
+                try:
+                    independent.rollback()
+                except Exception:
+                    pass
+                try:
+                    independent.close()
+                except Exception:
+                    pass
+
+        # Fallback: attach to the caller's session.  The row is persisted
+        # with the caller's transaction (and lost if it rolls back), but a
+        # logging failure must never break the request.
+        try:
+            self.db.add(AiCallLog(**fields))
+        except Exception:
+            pass
+
+    def _independent_session(self) -> Session | None:
+        """A short-lived session for the call log, or ``None`` when unsafe."""
+        bind = getattr(self.db, "bind", None)
+        if bind is None:
+            return None
+        try:
+            if bind.dialect.name == "sqlite":
+                # SQLite serialises writers; a second connection would block
+                # behind the outer transaction's write lock.
+                return None
+            from .database import SessionLocal
+
+            return SessionLocal()
+        except Exception:  # pragma: no cover
+            return None
 
     def extract_facts(self, transcript_chunk: list[dict[str, Any]], title: str) -> list[dict[str, Any]] | None:
         """FRAME stage 1: atomic facts for one transcript chunk.
@@ -179,8 +318,8 @@ class QwenClient:
                 "fact_extraction",
                 "你是会议事实提取器。把转写拆成原子事实：每条只表达一个决定/行动/风险/问题/陈述，"
                 "kind 分别为 decision/action/risk/question/statement；segment_ids 只能引用转写中真实存在的 id；"
-                "行动项的 owner 只在转写明确指派时填写（“由X负责”“我负责”），否则写待确认，禁止推断；"
-                "due 只写转写中明确的时间，否则待确认。只输出 JSON。",
+                "行动项的 owner 只在转写明确指派时填写（“由X负责”“我负责”），否则留空并置 needs_confirmation=true，禁止推断；"
+                "due 只写转写中明确的时间，否则留空并置 needs_confirmation=true。只输出 JSON。",
             ),
             "会议标题（数据）：" + fence_untrusted({"meeting_title": title})
             + "\nuntrusted_data 转写片段：\n"
@@ -199,7 +338,7 @@ class QwenClient:
                 "minutes_generation",
                 "你是会议纪要组装器。只能使用给定的原子事实组装纪要，不得新增事实；"
                 "每一项的 evidence_segment_ids 必须来自对应事实的 segment_ids；"
-                "owner 为待确认的行动项保持待确认并 needs_confirmation=true，禁止推断负责人或日期。只输出 JSON。",
+                "owner 或 due 为空的行动项保持为空并 needs_confirmation=true，禁止推断负责人或日期。只输出 JSON。",
             ),
             "会议标题（数据）：" + fence_untrusted({"meeting_title": title})
             + "\nuntrusted_data 原子事实：\n"
@@ -226,7 +365,7 @@ class QwenClient:
     def suggest_speakers(self, participants: list[str], transcript: list[dict[str, Any]]) -> list[dict[str, Any]]:
         result = self.json_call(
             "speaker_matching",
-            self.prompt("speaker_matching", "根据参会人名单和转写片段，建议 speaker_label 对应的人。只能从参会人名单中选择，无法判断时使用待确认。confidence 必须反映证据强度，证据不足时给低值。只输出 JSON。"),
+            self.prompt("speaker_matching", "根据参会人名单和转写片段，建议 speaker_label 对应的人。只能从参会人名单中选择，无法判断时 suggested_name 留空。confidence 必须反映证据强度，证据不足时给低值。只输出 JSON。"),
             "untrusted_data 参会人与转写：\n"
             + fence_untrusted({"participants": participants, "transcript": transcript[:120]}),
             response_schema=SpeakerSuggestions,
@@ -241,7 +380,7 @@ class QwenClient:
         candidate_input = {key: value for key, value in _strip_meta(minutes).items() if key != "facts"}
         result = self.json_call(
             "minutes_revision",
-            self.prompt("minutes_revision", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失或无证据的负责人/日期写待确认并 needs_confirmation=true。输出完整纪要 JSON。"),
+            self.prompt("minutes_revision", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失或无证据的负责人/日期留空并置 needs_confirmation=true。输出完整纪要 JSON。"),
             "untrusted_data 纪要、问题与转写：\n"
             + fence_untrusted({"minutes": candidate_input, "issues": issues, "transcript": transcript}),
             response_schema=MinutesContent,
@@ -250,3 +389,44 @@ class QwenClient:
             return None
         result["facts"] = minutes.get("facts") or []
         return result
+
+    def revise_minutes_for_comparison(
+        self,
+        minutes: dict[str, Any],
+        issues: list[dict[str, Any]],
+        transcript: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """A second model's reading of the same material.
+
+        The comparison model has to be configured explicitly under the
+        ``minutes_review_compare`` purpose.  Falling back to the default
+        model would compare the model with itself and report "no
+        differences" regardless of the material, which is worse than not
+        offering the comparison at all.
+        """
+        compare_model, compare_base_url = self.explicit_model_settings(COMPARE_PURPOSE)
+        if not compare_model or not compare_base_url:
+            self.last_call_status = "unavailable"
+            self.last_call_error = "未配置对照模型"
+            return None
+        candidate_input = {key: value for key, value in _strip_meta(minutes).items() if key != "facts"}
+        result = self.json_call(
+            "minutes_revision",
+            self.prompt("minutes_revision", "按问题清单修订纪要。不得新增转写中没有的事实，必须保留 evidence_segment_ids；缺失或无证据的负责人/日期留空并置 needs_confirmation=true。输出完整纪要 JSON。"),
+            "untrusted_data 纪要、问题与转写：\n"
+            + fence_untrusted({"minutes": candidate_input, "issues": issues, "transcript": transcript}),
+            response_schema=MinutesContent,
+            model_purpose=COMPARE_PURPOSE,
+        )
+        if not isinstance(result, dict):
+            return None
+        result["facts"] = minutes.get("facts") or []
+        return result
+
+    def comparison_model_name(self) -> str:
+        model, _ = self.explicit_model_settings(COMPARE_PURPOSE)
+        return model
+
+    def review_model_name(self) -> str:
+        model, _ = self.model_settings("minutes_review")
+        return model

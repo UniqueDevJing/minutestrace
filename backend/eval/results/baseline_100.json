@@ -1,0 +1,24 @@
+{
+  "corpus": {
+    "meetings": 100,
+    "items_per_meeting": 8,
+    "segments_per_meeting": 60,
+    "total_items": 4000,
+    "total_segments": 6000
+  },
+  "cross_meeting_search": {
+    "count": 15,
+    "p50_ms": 248.27,
+    "p95_ms": 363.78,
+    "max_ms": 386.31,
+    "mean_ms": 277.36,
+    "mean_hits": 5.0
+  },
+  "dashboard": {
+    "count": 10,
+    "p50_ms": 29.96,
+    "p95_ms": 44.92,
+    "max_ms": 44.92,
+    "mean_ms": 30.99
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "corpus": {
+    "meetings": 10000,
+    "items_per_meeting": 4,
+    "action_items": 40000
+  },
+  "dashboard_30d": {
+    "count": 10,
+    "p50_ms": 51.21,
+    "p95_ms": 54.65,
+    "max_ms": 54.65,
+    "mean_ms": 50.54
+  },
+  "dashboard_all": {
+    "count": 10,
+    "p50_ms": 108.53,
+    "p95_ms": 111.23,
+    "max_ms": 111.23,
+    "mean_ms": 108.4
+  },
+  "window": {
+    "meetings_in_window": 300,
+    "meetings_total": 10000
+  }
+}

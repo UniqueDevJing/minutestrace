@@ -1,36 +1,21 @@
-from datetime import datetime, timedelta, timezone
+"""FastAPI dependencies: authentication and object-level authorization.
 
-import bcrypt
+The rules live in app.application.authorization; this module only
+translates them into FastAPI dependencies and HTTP status codes."""
+
+from __future__ import annotations
+
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from .config import get_settings
-from .database import get_db
-from .models import User
-from .models import AgentRun, Meeting
-
+from ..application.authorization import find_visible_meeting
+from ..config import get_settings
+from ..database import get_db
+from ..models import AgentRun, Meeting, User
 
 bearer = HTTPBearer(auto_error=False)
-
-
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-
-
-def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode(), password_hash.encode())
-
-
-def issue_token(user: User) -> str:
-    settings = get_settings()
-    now = datetime.now(timezone.utc)
-    return jwt.encode(
-        {"sub": str(user.id), "role": user.role, "iat": now, "exp": now + timedelta(minutes=settings.jwt_ttl_minutes)},
-        settings.jwt_secret,
-        algorithm="HS256",
-    )
 
 
 def current_user(
@@ -58,8 +43,8 @@ def require_admin(user: User = Depends(current_user)) -> User:
 
 def authorize_meeting(db: Session, meeting_id: int, user: User) -> Meeting:
     """Enforce object-level meeting access before any related resource is read or changed."""
-    meeting = db.get(Meeting, meeting_id)
-    if not meeting or (user.role != "admin" and meeting.owner_id != user.id):
+    meeting = find_visible_meeting(db, meeting_id, user)
+    if meeting is None:
         # Return 404 for foreign resources so IDs cannot be enumerated.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会议不存在")
     return meeting
