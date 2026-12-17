@@ -14,3 +14,7 @@ httpx==0.28.1
 langgraph==1.3.3
 python-docx==1.2.0
 reportlab==4.4.4
+# Prometheus exposition for the /metrics endpoint.  The metrics module keeps
+# a fallback for environments without it, but production should expose real
+# client metrics, so this is a runtime dependency and not an optional extra.
+prometheus-client==0.26.0

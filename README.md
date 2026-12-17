@@ -208,6 +208,8 @@ npm run lhci             # Lighthouse 预算（LCP / TBT / CLS / 可访问性）
 ## 工程门禁与健康检查（阶段 5）
 
 - **PR CI**（`.github/workflows/ci.yml`，PR 与非 main 推送触发）：后端 ruff（pyflakes 门禁，配置见 `pyproject.toml`）+ 全量测试 + 覆盖率门禁（`fail_under` 只升不降）+ `pip-audit`；前端 `vue-tsc` 类型检查构建 + `npm audit --audit-level=high` + **设计门禁**（令牌产物一致性 / 令牌对比度 WCAG AA / 首屏体积与跨域字体 / Lighthouse 预算 / **i18n 覆盖率**）+ Playwright 浏览器回归（closure E2E、axe 可访问性、主题一致性、vitals 预算、虚拟列表 DOM 预算、**语言切换与命令面板**）。
+- **依赖契约门禁**（`backend/tests/test_dependency_contract.py`）：`app/` 里出现的每一个第三方导入都必须写进 `backend/requirements.txt`（或明确登记为某个已声明依赖的传递依赖）；每一个**可选**依赖（`prometheus_client`、`opentelemetry`）都必须在缺席时仍然能导入并给出可用结果——测试会用拦截导入的子进程复现「CI 与生产按 requirements 安装」的现场。这条门禁是 2026-12-17 那次 CI 全红事故的直接产物：**本地环境里手装的包会掩盖未声明依赖**，只有 CI 与生产按清单安装才是真相。
+- **本地环境必须与清单一致**：开发前用 `.venv\Scripts\python -m pip install -r backend\requirements-dev.txt` 复现 CI 的依赖集合；不要依赖任何「我本地装过了」的包，否则本地全绿而 CI 与生产崩溃。
 - **安全扫描**（`.github/workflows/security-scan.yml`）：CodeQL（Python + JS/TS）与 gitleaks 密钥扫描，PR/main/每周定时触发。全部 workflow 的第三方 action 钉到完整 commit SHA（注释标注对应大版本），升级时同步改 SHA 与注释。
 - **健康检查**：Worker 每心跳周期写 `mt_worker_heartbeat`（独立线程，长任务不误报）。`GET /health` 为存活+数据库检查（DB 不通返回 503，Worker 状态在响应体 `worker: ok|stale|unknown` 中报告，本地无 Worker 开发/E2E 不受影响）；`GET /health/ready` 为就绪门禁，DB 正常且 Worker 心跳在 `MINUTESTRACE_WORKER_HEALTH_STALE_SECONDS`（默认 120 秒）内才返回 200。部署脚本与生产 workflow 均以 `/health/ready` 为激活门禁，Worker 死亡会触发部署失败/回滚，而不是 API 绿灯下任务无限排队。
 - **文档单一现状源**：功能与运维现状以本 README 为准；`openapi.yaml` 为接口契约；历史报告（`QUALITY_GATE_REPORT.md` 等）只作当时记录，结论已被后续阶段取代时以 README 与代码为准。
