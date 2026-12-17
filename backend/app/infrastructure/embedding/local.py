@@ -131,7 +131,7 @@ class LocalHashEmbedding:
             index, sign = _bucket(feature, self.dimension)
             vector[index] += sign * weight
         norm = math.sqrt(sum(value * value for value in vector))
-        if norm == 0.0:
+        if norm <= 0.0:
             return vector
         return [value / norm for value in vector]
 

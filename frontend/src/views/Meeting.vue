@@ -125,7 +125,9 @@ onUnmounted(() => { disposed = true; window.clearTimeout(refreshTimer) })
           <div><div class="kicker">Source</div><h2>{{ $t('会议资料') }}</h2></div>
           <FileAudio :size="23"/>
         </header>
+        <label for="meeting-asset-upload" hidden>{{ $t('上传录音或转写文本') }}</label>
         <input
+          id="meeting-asset-upload"
           ref="fileInput"
           type="file"
           hidden

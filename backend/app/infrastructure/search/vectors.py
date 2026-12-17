@@ -270,7 +270,7 @@ def vector_candidates(
 
     dimension = len(query_vector)
     query_norm = math.sqrt(sum(value * value for value in query_vector))
-    if query_norm == 0.0:
+    if query_norm <= 0.0:
         return []
 
     scored: list[tuple[int, float]] = []
@@ -286,7 +286,7 @@ def vector_candidates(
             dot += left * right
             norm += left * left
         norm = norm ** 0.5
-        if norm == 0.0:
+        if norm <= 0.0:
             continue
         scored.append((int(chunk_id), dot / (norm * query_norm)))
 

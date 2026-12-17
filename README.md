@@ -1,6 +1,13 @@
-# MinutesTrace｜基于 FastAPI + LangGraph 的智能会议助手
+# MinutesTrace｜多租户循证 AI 会议智能协作工作台
 
-MinutesTrace 是一套面向团队会议的资料、转写、纪要和行动项工作台。它把“原始资料—转写片段—纪要结论—行动项—人工确认”串成一条可回溯的数据链，适合需要留痕、复核和持续跟进的研发、产品与客户成功团队。
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)](https://vuejs.org/)
+[![MCP 2.3.0](https://img.shields.io/badge/MCP-2.3.0_Streamable_HTTP-111827)](https://modelcontextprotocol.io/)
+[![Tests](https://img.shields.io/badge/Backend_Tests-241_passed-16A34A)](#本地运行)
+[![Security Scan](https://github.com/UniqueDevJing/minutestrace/actions/workflows/security-scan.yml/badge.svg)](https://github.com/UniqueDevJing/minutestrace/actions/workflows/security-scan.yml)
+
+MinutesTrace 是一套面向团队会议的**多租户（`workspace_id`）资料、转写、纪要、决策谱系与行动项协作工作台**。它把“原始资料—转写片段—纪要结论—跨会议决策时效—行动项—人工确认”串成一条可审计、可回溯的证据链，并提供官方 **`mcp==2.3.0`（stdio + Streamable HTTP，8 工具）** 供 Claude Desktop / Cursor 等外部智能体安全接入。
 
 ## 在线体验（仅演示）
 
@@ -60,12 +67,13 @@ MinutesTrace 是一套面向团队会议的资料、转写、纪要和行动项�
 
 | 层次 | 技术 |
 | --- | --- |
-| API | Python 3.12、FastAPI、Pydantic、SQLAlchemy |
-| Agent / 模型 | LangGraph、阿里云百炼兼容接口、SSE |
-| 任务处理 | 独立 Worker、幂等键、重试、心跳和僵尸任务恢复 |
-| 前端 | Vue 3、TypeScript、Vite、Vue Router、Lucide |
-| 数据 | SQLite（开发）、MySQL 8（生产） |
-| 部署 | Nginx、systemd、独立 API 与 Worker |
+| API & 协议 | Python 3.12、FastAPI、Pydantic、SQLAlchemy、OpenAPI 3.1（43 paths） |
+| Agent & MCP | LangGraph、阿里云百炼兼容接口、官方 `mcp==2.3.0`（stdio + `/mcp/` Streamable HTTP，8 工具） |
+| 检索与 ASR | BM25 + 向量余弦 + RRF + 乘性重排（`auto` 策略）、跨会议决策谱系、`dashscope` / `bot` 逐说话人适配器 |
+| 队列与可靠性 | 独立 Worker、租约围栏、`available_at` 指数退避、死信队列（`/meeting-center/dead-letters`）、`mt_job_effect` 幂等、SIGTERM 优雅关闭 |
+| 安全与多租户 | `workspace_id` 租户隔离、`httpOnly` Cookie + Refresh 轮换复用检测、`mt_domain_event` / `mt_audit_log` 审计流 |
+| 前端 | Vue 3、TypeScript、Vite、Vue Router、Lucide、94 语义令牌（浅/深双主题） |
+| 数据与部署 | SQLite（开发）、MySQL 8（生产）、Nginx、systemd、独立 API 与 Worker |
 
 ## 目录结构
 

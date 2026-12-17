@@ -42,7 +42,7 @@ jobs:
       - name: Frontend browser regression
         working-directory: frontend
         run: |
-          npx playwright install --with-deps chromium
+          ./node_modules/.bin/playwright install --with-deps chromium
           npm run test:e2e
 
       - name: Assemble release

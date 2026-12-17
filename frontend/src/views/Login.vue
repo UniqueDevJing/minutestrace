@@ -54,7 +54,7 @@ async function login() {
         <div v-if="error" class="notice error">{{ error }}</div>
         <div class="field"><label for="username">{{ $t('账号') }}</label><input id="username" v-model="username" autocomplete="username" required></div>
         <div class="field"><label for="password">{{ $t('密码') }}</label><input id="password" v-model="password" type="password" autocomplete="current-password" required minlength="8"></div>
-        <button class="button primary" :disabled="busy"><LockKeyhole :size="17"/>{{  busy ? $t('正在验证…') : $t('进入工作区')  }}<ArrowRight :size="17"/></button>
+        <button type="submit" class="button primary" :disabled="busy"><LockKeyhole :size="17"/>{{  busy ? $t('正在验证…') : $t('进入工作区')  }}<ArrowRight :size="17"/></button>
         <div v-if="isDev" class="demo-credentials"><span>{{ username }} / {{ password }}</span><span>{{ $t('仅开发环境演示账号') }}</span></div>
       </form>
     </section>
