@@ -698,6 +698,106 @@ result : NOT READY TO DEPLOY   →   READY TO DEPLOY
 
 ---
 
+## 工程事故复盘 · PR CI 全红与「一装即崩」（2026-12-17）
+
+### 现象
+
+PR #12 / #13 / #14 的 `MinutesTrace PR CI` **全部失败**（后端作业与前端作业同时红），
+但三个 PR 仍然被合并了；`main` 上的安全扫描是绿的，看起来「一切正常」。
+失败日志里真正的信息只有一行：
+
+```text
+backend/app/observability/metrics.py:112: in <module>
+    Histogram,
+E   NameError: name 'Histogram' is not defined
+```
+
+后端作业死在 `conftest` 导入 `app.main`；前端作业死在 Playwright 的 webServer 起不来
+（它同样 `import app.main`）——**一个名字同时打挂了两个作业**。
+
+### 根因
+
+`metrics.py` 的降级分支只写了一半：
+
+```python
+try:
+    from prometheus_client import Counter, Gauge, Histogram, generate_latest
+    PROMETHEUS_AVAILABLE = True
+except Exception:
+    PROMETHEUS_AVAILABLE = False      # ← 名字没有兜底
+...
+JOB_STAGE_SECONDS = _metric(Histogram, ...)   # ← 无条件使用
+```
+
+有 `prometheus_client` 时一切正常；**没有它时，模块在 import 阶段就崩**。
+
+### 为什么本地没发现
+
+本地 venv 里**手装**了 `prometheus_client`——它从未出现在 `backend/requirements.txt` 里。
+于是本地 158 项测试全绿、Playwright 28 项全绿；
+而 CI 与生产都只按 `requirements.txt` 安装 → 缺包 → 崩。
+**这是「本地绿 ≠ CI 绿」的教科书案例**：环境不一致时，本地验证等于没验证。
+
+### 如果发布会发生什么
+
+`app.main → app.api.app → app.observability → app.observability.metrics` 是**启动期导入链**。
+生产按 `deploy/install-server.sh` 只装 `backend/requirements.txt`，
+所以**新版本一部署，API 进程就会在 import 阶段崩溃**，
+`/health/ready` 永远拿不到 200 → 部署门禁失败并回滚。
+功能上是安全的（不会带着坏版本上线），但演示环境会直接不可用。
+
+### 修复
+
+1. **降级分支补全**：`except` 里把 `Counter` / `Gauge` / `Histogram` 绑定到 fallback 实现，
+   模块在任何依赖组合下都能导入——这是它自己的文档承诺（「服务永远不会启动失败」）。
+2. **fallback 重写为同形状实现**：
+   `labels()` 返回带标签值的子指标（原来所有样本塌进同一个空标签序列，标签全丢）、
+   直方图输出 `_bucket` / `_count` / `_sum` 并以 `+Inf` 桶收尾、
+   counter 家族名与真实客户端一致（`minutes_search_zero_result_total`）。
+3. **`prometheus-client==0.26.0` 写进 `backend/requirements.txt` 与 `backend/constraints.txt`**：
+   生产要的是真实指标，不是降级渲染；写进 constraints 才能被 CI 的 `-c` 钉住版本。
+
+### 新增门禁（`backend/tests/test_dependency_contract.py`）
+
+| 门禁 | 作用 |
+|---|---|
+| 未声明依赖 | `app/` 里出现的第三方导入必须写进 `requirements.txt` / `requirements-dev.txt`（或登记为某个已声明依赖的传递依赖），否则测试失败并指出具体文件 |
+| 可选依赖必须可降级 | 拦截 `prometheus_client` / `opentelemetry` 的导入，在子进程里导入对应模块：必须不崩，且结果可用（标签、直方图桶都在） |
+| 生产依赖声明 | `prometheus-client` 必须在运行时依赖清单里，防止生产只剩降级指标 |
+| 版本必须钉死 | 直接依赖必须带 `==` 精确版本，否则 CI 每次装出来的东西都可能不一样（顺手清掉了无人使用的 `types-requests`） |
+
+### 顺带修掉的两个同类问题（同一类根因：环境决定结果）
+
+1. **浏览器回归用的解释器由 PATH 决定**：`playwright.config.ts` 原来写死
+   `process.env.PYTHON_BIN || 'python'`。CI 上 `python` 就是装好依赖的 3.12，所以 CI 正常；
+   本机 PATH 上第一个 `python` 是**没装 uvicorn 的 3.13** → E2E 在本机根本起不来。
+   改为**优先用仓库自己的 `.venv`**（找不到才回落 PATH）。
+   「本地跑不起来、CI 能跑」和「本地能跑、CI 崩」是同一个病：**让结果依赖环境**。
+2. **E2E 的 API 服务用的是默认 dev 密钥**（`config.py` 里 31 字节的那串），
+   比 HMAC-SHA256 建议的 32 字节短 → 每签一个 token 都刷一条 `InsecureKeyLengthWarning`，
+   而且测试环境与生产的「≥32 字符」规则不一致。改为在 webServer 里显式给一个合规密钥。
+
+### 实测
+
+| 场景 | 修复前 | 修复后 |
+|---|---|---|
+| 正常环境全量后端测试 | 158 passed | **162 passed**（含 4 条新增门禁） |
+| **模拟 CI（无 prometheus_client）** | import 阶段崩溃 | **162 passed** |
+| ruff（`backend/app` + `backend/tests`） | — | 全绿 |
+| 降级 exposition 与真实客户端的家族名/标签/桶 | 标签全丢、无桶 | 一致（`le="5.0"`、`le="+Inf"`、`kind="..."` 齐备） |
+| `pip-audit -r backend/requirements.txt` | — | **No known vulnerabilities found**（含新增的 prometheus-client 0.26.0） |
+| CI 安装命令（`--only-binary :all: -c constraints.txt`） | — | 解析成功，`prometheus_client-0.26.0` wheel 可用 |
+
+### 流程改进（写给以后的我）
+
+- **PR 合并前必须看 CI 结果**：#12–#14 的 PR CI 全红而安全扫描全绿，
+  「只看了绿色的那个」是最容易犯的错。
+- **本地环境必须按 requirements 复现**：本地手装的包会掩盖未声明依赖。
+- **`try/except` 不等于有兜底**：降级分支里用到的名字必须全部绑定，
+  否则缺依赖不是「降级」，而是「启动即崩」。
+
+---
+
 ## 阶段总览
 
 | Phase | 内容 | 状态 |
