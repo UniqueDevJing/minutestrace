@@ -97,11 +97,13 @@ class DecisionItem(BaseModel):
 
 class ActionItemContent(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
-    owner: str = Field(default="待确认", max_length=80)
-    due: str = Field(default="待确认", max_length=80)
+    # An unassigned owner/due is an empty string plus the flag below --
+    # never a magic word that later code has to match against.
+    owner: str = Field(default="", max_length=80)
+    due: str = Field(default="", max_length=80)
     evidence_segment_ids: list[int] = Field(default_factory=list)
     # True when the owner/due could not be evidenced from the cited segments
-    # and was forced to 待确认 instead of being inferred.
+    # and was therefore left unassigned instead of being inferred.
     needs_confirmation: bool = False
 
 
@@ -124,8 +126,10 @@ class AtomicFact(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     kind: Literal["decision", "action", "risk", "question", "statement"]
     segment_ids: list[int] = Field(min_length=1, max_length=20)
-    owner: str = Field(default="待确认", max_length=80)
-    due: str = Field(default="待确认", max_length=80)
+    # Empty means "not assignable from the transcript"; the caller decides
+    # whether that is acceptable for the item as a whole.
+    owner: str = Field(default="", max_length=80)
+    due: str = Field(default="", max_length=80)
 
 
 class FactsExtraction(BaseModel):

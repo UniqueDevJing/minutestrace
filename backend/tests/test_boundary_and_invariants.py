@@ -251,8 +251,9 @@ def test_agent_evidence_rules_clear_untrusted_references():
     assert any(issue["field"] == "decisions" and issue["severity"] == "high" for issue in issues)
     revised = safe_revision(minutes, {7})
     assert revised["decisions"][0]["evidence_segment_ids"] == []
-    assert revised["action_items"][0]["owner"] == "待确认"
-    assert revised["action_items"][0]["due"] == "待确认"
+    assert revised["action_items"][0]["owner"] == ""
+    assert revised["action_items"][0]["due"] == ""
+    assert revised["action_items"][0]["needs_confirmation"] is True
 
 
 def test_agent_evidence_rules_reject_mixed_valid_and_unknown_references():

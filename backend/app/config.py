@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("./data/uploads")
     public_base_url: str = "http://127.0.0.1:8000/minutestrace/api"
     upload_limit_mb: int = 512
+    # Ceiling for non-upload request bodies (JSON).  Uploads are bounded by
+    # ``upload_limit_mb`` and are exempted from this limit.
+    max_json_body_bytes: int = 8 * 1024 * 1024
     llm_api_key: str = ""
     llm_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     llm_model: str = "qwen-plus"
@@ -55,6 +58,8 @@ class Settings(BaseSettings):
     ffmpeg_timeout_seconds: int = 120
     ffmpeg_path: str = "ffmpeg"
     environment: str = "development"
+    # Root log level for the structured JSON logger.
+    log_level: str = "INFO"
 
     @property
     def max_upload_bytes(self) -> int:
@@ -83,6 +88,8 @@ def validate_runtime_settings(settings: Settings) -> None:
         )
     if not 1 <= settings.upload_limit_mb <= 2048:
         raise RuntimeError("MINUTESTRACE_UPLOAD_LIMIT_MB 必须在 1..2048 之间")
+    if not 1024 <= settings.max_json_body_bytes <= 64 * 1024 * 1024:
+        raise RuntimeError("MINUTESTRACE_MAX_JSON_BODY_BYTES 必须在 1KB..64MB 之间")
     if not 5 <= settings.jwt_ttl_minutes <= 10080:
         raise RuntimeError("MINUTESTRACE_JWT_TTL_MINUTES 必须在 5..10080 之间")
     if settings.worker_stale_seconds < 30 or not 1 <= settings.job_max_attempts <= 10:

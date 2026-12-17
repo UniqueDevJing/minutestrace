@@ -11,7 +11,7 @@ os.environ["MINUTESTRACE_DATABASE_URL"] = (
     else f"sqlite:///{(TEST_ROOT / 'test.db').as_posix()}"
 )
 os.environ["MINUTESTRACE_STORAGE_DIR"] = str(TEST_ROOT / "uploads")
-os.environ["MINUTESTRACE_JWT_SECRET"] = "test-secret-with-enough-entropy"
+os.environ["MINUTESTRACE_JWT_SECRET"] = "test-secret-with-enough-entropy-0123456789"
 os.environ["MINUTESTRACE_LLM_API_KEY"] = ""
 os.environ["MINUTESTRACE_DEMO_PASSWORD"] = "demo123456"
 

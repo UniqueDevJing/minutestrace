@@ -1,0 +1,14 @@
+{"id": "q001", "query": "证据引用校验和并发测试谁负责", "expect": [{"meeting": "证据化纪要发布评审", "section": "action_items", "contains": "完成证据引用校验和并发测试"}]}
+{"id": "q002", "query": "纪要版本对比页面什么时候完成", "expect": [{"meeting": "证据化纪要发布评审", "section": "action_items", "contains": "完成版本对比页面和移动端检查"}]}
+{"id": "q003", "query": "Agent 修订能不能直接覆盖正式纪要", "expect": [{"meeting": "证据化纪要发布评审", "section": "decisions", "contains": "Agent 修订不得直接覆盖正式纪要"}]}
+{"id": "q004", "query": "PDF 中文字体什么时候确认", "expect": [{"meeting": "证据化纪要发布评审", "section": "open_questions", "contains": "PDF 中文字体需要在部署环境确认"}]}
+{"id": "q005", "query": "模型返回不存在的 segment id 是什么风险", "expect": [{"meeting": "证据化纪要发布评审", "section": "risks", "contains": "模型可能返回不存在的 segment id"}]}
+{"id": "q006", "query": "首发支持哪种导出格式", "expect": [{"meeting": "证据化纪要发布评审", "section": "decisions", "contains": "首发支持 Word 导出"}]}
+{"id": "q007", "query": "权限梳理和远程配置谁来做", "expect": [{"meeting": "客户成功周会", "section": "action_items", "contains": "完成权限梳理并远程配置"}]}
+{"id": "q008", "query": "权限自检清单先在哪个客户验证", "expect": [{"meeting": "客户成功周会", "section": "decisions", "contains": "先在 A 客户验证权限自检清单"}]}
+{"id": "q009", "query": "周五使用没有恢复会怎么处理", "expect": [{"meeting": "客户成功周会", "section": "topics", "contains": "周五未恢复使用则进入观察名单"}]}
+{"id": "q010", "query": "客户使用频率下降对续约有什么影响", "expect": [{"meeting": "客户成功周会", "section": "risks", "contains": "客户使用频率持续下降可能影响续约"}]}
+{"id": "r001", "query": "明年的服务器采购预算是多少", "refuse": true}
+{"id": "r002", "query": "公司办公室在几楼", "refuse": true}
+{"id": "r003", "query": "上个月的差旅报销总额", "refuse": true}
+{"id": "r004", "query": "谁负责公司食堂的采购", "refuse": true}

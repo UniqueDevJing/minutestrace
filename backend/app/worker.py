@@ -31,8 +31,17 @@ from .evidence import (
 from .database import SessionLocal, init_db
 from .asr import get_asr_provider
 from .models import AgentRun, AgentStep, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, WorkerHeartbeat, utcnow
+from .observability.logging import get_logger
+from .observability.metrics import (
+    observe_job_stage,
+    observe_queue_age,
+    record_job_outcome,
+    set_queue_depth,
+)
 from .schemas import MinutesContent
 from .utils import digest_text, json_dumps, json_loads
+
+logger = get_logger("minutestrace.worker")
 
 
 TERMINAL_JOBS = {"succeeded", "failed", "cancelled"}
@@ -648,6 +657,8 @@ def process(job_id: int, lease_owner: str | None = None) -> None:
             target=_heartbeat_loop, args=(job_id, owner, stop_heartbeat), daemon=True
         )
         heartbeat.start()
+        started_at = time.perf_counter()
+        outcome = "succeeded"
         try:
             if job.kind == "transcription":
                 transcribe_job(db, job)
@@ -662,11 +673,13 @@ def process(job_id: int, lease_owner: str | None = None) -> None:
                 # Lease was recovered by another worker mid-run; do not
                 # overwrite its state with our (stale) result.
                 db.rollback()
+                outcome = "superseded"
                 return
             if job.status not in TERMINAL_JOBS:
                 job.status = "succeeded"
             job.progress = 100
         except Exception as exc:
+            outcome = "failed"
             # 清除失败步骤尚未提交的数据，并恢复可用事务后再记录重试状态。
             db.rollback()
             job = db.get(Job, job_id)
@@ -679,6 +692,7 @@ def process(job_id: int, lease_owner: str | None = None) -> None:
                 run = db.get(AgentRun, job.run_id)
                 if run:
                     run.status = "queued" if should_retry else "failed"
+            outcome = "retrying" if should_retry else "failed"
         finally:
             stop_heartbeat.set()
             if heartbeat:
@@ -690,6 +704,19 @@ def process(job_id: int, lease_owner: str | None = None) -> None:
                     job.lease_owner = ""
                     job.lease_expires_at = None
                 db.commit()
+            duration = time.perf_counter() - started_at
+            observe_job_stage(job.kind if job else "unknown", job.kind if job else "unknown", duration)
+            record_job_outcome(job.kind if job else "unknown", outcome)
+            logger.info(
+                "job_finished",
+                extra={
+                    "kind": job.kind if job else "unknown",
+                    "outcome": outcome,
+                    "duration_ms": int(duration * 1000),
+                    "job_id": job_id,
+                    "attempt": job.attempt if job else 0,
+                },
+            )
 
 
 def claim_next_job(db: Session, lease_owner: str | None = None) -> int | None:
@@ -697,6 +724,10 @@ def claim_next_job(db: Session, lease_owner: str | None = None) -> int | None:
     job = db.scalar(select(Job).where(Job.status == "queued").order_by(Job.created_at).limit(1))
     if not job:
         return None
+    # How long did this job wait before a worker picked it up?  This is the
+    # number operators need when the queue looks stuck.
+    queued_seconds = max(0.0, (utcnow() - job.created_at).total_seconds())
+    observe_queue_age(queued_seconds)
     changed = db.execute(
         update(Job)
         .where(Job.id == job.id, Job.status == "queued")
@@ -812,6 +843,13 @@ def run_forever() -> None:
             last_recovery = time.monotonic()
         with SessionLocal() as db:
             job_id = claim_next_job(db)
+            # Publish the queue depth so the metric is fresh even when no
+            # job is running.
+            try:
+                depth = db.scalar(select(func.count(Job.id)).where(Job.status == "queued")) or 0
+                set_queue_depth(depth)
+            except Exception:
+                db.rollback()
         if job_id:
             process(job_id)
         else:

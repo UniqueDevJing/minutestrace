@@ -1,0 +1,32 @@
+{
+  "corpus": {
+    "meetings": 500,
+    "items_per_meeting": 8,
+    "segments_per_meeting": 60,
+    "total_items": 20000,
+    "total_segments": 30000
+  },
+  "index": {
+    "warmup_ms": 19850.34,
+    "chunks": 20000,
+    "postings": 672832,
+    "tokens": 902200,
+    "meetings_indexed": 500,
+    "fresh": true
+  },
+  "cross_meeting_search": {
+    "count": 20,
+    "p50_ms": 177.42,
+    "p95_ms": 273.13,
+    "max_ms": 282.36,
+    "mean_ms": 202.42,
+    "mean_hits": 5.0
+  },
+  "dashboard": {
+    "count": 10,
+    "p50_ms": 57.16,
+    "p95_ms": 109.95,
+    "max_ms": 109.95,
+    "mean_ms": 60.22
+  }
+}

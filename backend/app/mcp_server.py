@@ -28,12 +28,12 @@ from typing import Any
 import jwt
 from sqlalchemy import select
 
+from .application.read_models import action_item_export_rows
 from .config import get_settings
 from .database import SessionLocal, init_db
 from .knowledge import ask_approved, search_approved
 from .models import Meeting, MinutesVersion, TranscriptSegment, User
 from .utils import json_loads
-
 PROTOCOL_VERSION = "2024-11-05"
 
 TOOLS: list[dict[str, Any]] = [
@@ -136,10 +136,6 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "ask_approved_minutes":
             return ask_approved(db, user, _require_text(arguments, "question"), limit=_limit(arguments))
         if name == "list_action_items":
-            # Imported here to avoid a circular import at module load
-            # (main imports knowledge; mcp_server is a separate entrypoint).
-            from .main import action_item_export_rows
-
             status_filter = arguments.get("status")
             if status_filter is not None and status_filter not in {"open", "in_progress", "done"}:
                 raise ToolError("参数 status 只允许 open/in_progress/done")

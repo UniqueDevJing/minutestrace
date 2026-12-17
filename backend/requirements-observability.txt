@@ -1,0 +1,21 @@
+# Observability extras (Phase 0).
+#
+# Kept in a separate file because the OpenTelemetry packages pin their own
+# (much larger) dependency tree and the service must remain installable on
+# hosts where that tree cannot be resolved.  ``app.observability`` degrades
+# gracefully when these packages are absent: the JSON logger and the
+# in-process metric registry work either way, and tracing is simply off.
+#
+# Install on the production host with:
+#   pip install -r backend/requirements.txt -r backend/requirements-observability.txt
+#
+# Note: prometheus-fastapi-instrumentator is deliberately *not* used -- it
+# pins starlette<1.0 and would fight the FastAPI release.  The HTTP
+# metrics are collected by our own ASGI middleware instead.
+
+opentelemetry-distro>=0.60b0
+opentelemetry-instrumentation-fastapi>=0.60b0
+opentelemetry-instrumentation-httpx>=0.60b0
+opentelemetry-instrumentation-sqlalchemy>=0.60b0
+opentelemetry-exporter-otlp-proto-http>=1.39.0
+prometheus-client>=0.22.0

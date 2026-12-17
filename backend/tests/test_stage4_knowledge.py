@@ -16,7 +16,7 @@ from datetime import datetime
 from app.database import SessionLocal
 from app.mcp_server import handle_message
 from app.models import ActionItem, Meeting, MinutesVersion, TranscriptSegment, User
-from app.security import hash_password, issue_token
+from app.application.authorization import hash_password, issue_token
 from app.utils import json_dumps
 
 
