@@ -53,6 +53,8 @@ MinutesTrace 是一套面向团队会议的资料、转写、纪要和行动项�
 | 行动项 | 负责人、截止时间、状态、来源片段和持续跟进 |
 | 运行观测 | 任务、模型调用、Token、耗时、失败原因和节点轨迹 |
 | 系统配置 | 模型配置、Prompt 版本、部门和员工账号 |
+| 我的行动项 | 跨会议行动项、负责人与逾期筛选、批量完成 |
+| 界面本地化 | 中文 / 英文双目录，顶栏一键切换，553 条文案全部外置 |
 
 ## 技术与架构
 
@@ -72,7 +74,10 @@ MinutesTrace/
 ├─ backend/app/        # API、模型、业务状态和任务处理
 ├─ backend/tests/      # 接口、权限、幂等和状态流转测试
 ├─ frontend/           # Vue 工作台、数据总览和角色模块
+├─ frontend/design/    # 设计令牌源（原始色板 + 浅/深语义映射）
+├─ frontend/scripts/   # 令牌构建、对比度校验、体积预算
 ├─ deploy/             # systemd、Nginx、生产配置与安装脚本
+├─ docs/adr/           # 架构决策记录
 ├─ openapi.yaml        # 接口契约
 └─ QUALITY_GATE_REPORT.md
 ```
@@ -119,7 +124,62 @@ npm run dev
 - **SRT/VTT**：上传与解析均真实支持（含说话人、`<v>` 标签、cue 设置），无效 cue（时钟越界、结束不晚于开始）会被跳过，全部无效时任务失败而不是生成假证据。PDF/DOCX 暂不支持直接转写，入队时即返回 422。上传按文件头（magic bytes）校验扩展名。
 - **Worker 租约**：任务领取写入租约所有者与到期时间，运行中按 `MINUTESTRACE_WORKER_HEARTBEAT_SECONDS` 续租，Worker 周期性（`MINUTESTRACE_WORKER_RECOVERY_INTERVAL_SECONDS`）回收过期租约，不再只在启动时恢复；租约被回收后旧 Worker 不能覆盖新状态（fencing）。
 - **唯一约束与迁移**：纪要版本 `(meeting_id, version)`、转写片段 `(meeting_id, version, ordinal)`、Agent 步骤 `(run_id, sequence)` 均有唯一约束。启动时幂等迁移会给现有库补列/补索引并记录 `mt_schema_version`；若存量数据已有重复行，启动会 fail-closed 并提示先备份清理。当前迁移只做加列/加索引，未引入 Alembic（需要降级/数据改写时再引入，避免双轨）。
+- **阶段 2 的存量升级（`SCHEMA_VERSION=4`）**：升级会补齐结构化纪要表与倒排索引的列、补齐 §4.7 索引清单，把 `"待确认"` 哨兵从库里清空并改用 `needs_confirmation` 布尔位，同时回填倒排表的 `owner_id` / `doc_len`；被复合索引覆盖的冗余单列索引、以及没有查询支撑的索引会被删除以降低写入放大。截止日期与负责人这两个**派生列**（说出口的「周五前」解析成的日历日期、显示名对应的账号）由启动时的回填补齐——它只处理派生值仍缺失的行，健康库上无事可做，旧库上跑一次即可，无需人工干预。
 - **备份**：部署前与日常定时运行 `deploy/backup.sh`（MySQL dump + 上传目录打包，默认保留 14 天）；恢复命令见脚本头注释。未做过恢复演练的备份不算备份，首次部署本版本前应在隔离库演练一次恢复。
+
+## 设计令牌与主题（阶段 3）
+
+前端样式不再手写色值。颜色、字号、间距、圆角、动效和布局全部来自令牌源，
+构建时生成 CSS，改一个文件即可换肤。
+
+```text
+frontend/design/tokens/primitive.json        原始色板（只说「有哪些颜色」）
+frontend/design/tokens/semantic.light.json   浅色语义映射
+frontend/design/tokens/semantic.dark.json    深色语义映射
+frontend/design/tokens/{typography,spacing,radius,layout}.json
+        │  npm run build:tokens
+        ▼
+frontend/src/styles/tokens.css        :root
+frontend/src/styles/tokens-dark.css   [data-theme="dark"]
+```
+
+### 怎么改
+
+| 想改什么 | 改哪里 |
+|---|---|
+| 品牌色、深墨绿、米白 | `design/tokens/primitive.json` |
+| 某个语义的取值（浅色 / 深色） | `design/tokens/semantic.light.json` / `semantic.dark.json` |
+| 字体、字号、行高 | `design/tokens/typography.json` |
+| 间距刻度、圆角、动效时长 | `design/tokens/spacing.json` / `radius.json` |
+| 侧栏宽度、内容最大宽度、顶栏高度 | `design/tokens/layout.json` |
+
+语义令牌可以引用原始色板（`{palette.coral.600}`）或透明色（`{alpha.ink-13}`），
+构建时解析成字面量。**浅色与深色的令牌键集必须完全一致**，少一个构建就失败。
+
+### 主题
+
+三态：`system`（跟随系统）/ `light` / `dark`，选择存在 `localStorage` 的 `mt-theme`。
+`index.html` 里有一段内联脚本在首帧前就把主题写到 `<html data-theme>` 上，
+所以切主题不会闪；`system` 模式下系统外观变化会实时跟随。
+
+### 门禁命令
+
+```powershell
+cd frontend
+npm run build:tokens     # 重新生成令牌产物
+npm run check:tokens     # 校验已提交产物与源文件一致（CI 用）
+npm run check:contrast   # 令牌对比度 WCAG AA（72 组配对 × 2 主题）
+npm run check:budget     # 首屏 JS/CSS gzip 预算 + 跨域字体检测
+npm run check:i18n       # i18n 覆盖率：中英两侧都不许有残留文案
+npm run check:design     # 以上四项一起跑
+npm run lhci             # Lighthouse 预算（LCP / TBT / CLS / 可访问性）
+```
+
+> 颜色类令牌必须同时登记进 `primitive.json` 与两套 `semantic.*.json`。
+> 背景、描边用纯色令牌，**文字落在同色淡底上要用 `-strong` 变体**
+> （如 `success-strong` 落在 `success-subtle` 上 = 5.91:1），
+> 否则对比度门禁会拦下。决策理由见
+> [`docs/adr/0001-design-tokens-and-brand-colors.md`](docs/adr/0001-design-tokens-and-brand-colors.md)。
 
 ## 证据生成与 ASR/说话人审核（阶段 2–3）
 
@@ -132,12 +192,22 @@ npm run dev
 - **只索引已批准**：`POST /knowledge/ask`、`GET /knowledge/search` 只检索调用者可见会议的**最新已批准**纪要版本；草稿/待确认修订、他人会议、已被新版取代的旧批准版、证据片段无法在本会议内解析的条目都不进入索引。
 - **强制引用、无证据拒答**：回答为抽取式（逐字引用已批准条目，不做 LLM 改写），每条结论带结构化引用（会议、纪要版本、说话人、时间戳、片段 ID、证据原文与哈希）；检索无命中时返回 `refused: true` 且引用为空，不猜测。检索为中文二元组 + 拉丁词的 BM25 词法检索——当前部署未配置向量供应商，不伪装语义搜索；后续接真实向量索引时只替换语料构建层，批准/引用契约不变。
 - **导出带证据原文**：`GET /meetings/{id}/export?format=docx|pdf|md` 每条结论后附「证据原文｜说话人 时间戳 片段#ID：原文」，证据丢失时显式标注请人工复核；仍要求最新版本已批准。
-- **行动项导出**：`GET /action-items/export?format=csv|md|json&status=open|in_progress|done&meeting_id=` 导出可见范围内的行动项及证据原文（CSV 带 UTF-8 BOM 并做公式注入转义），可供飞书/钉钉/邮件系统导入派单；本服务不直接外发，外部派单需另行配置凭据并确认。
+- **行动项导出**：`GET /action-items/export?format=csv|md|json&status=open|in_progress|done&meeting_id=&owner=&due=` 导出可见范围内的行动项及证据原文（CSV 带 UTF-8 BOM 并做公式注入转义），可供飞书/钉钉/邮件系统导入派单；本服务不直接外发，外部派单需另行配置凭据并确认。`owner` 接受 `me`（调用者自己的）或某个显示名，`due` 接受 `overdue` / `week` / `none`；导出物同时给出会议原话与解析出的日历日期（如 `周五前（2026-12-18）`）——原话是会议真正说的，日期是能直接写进日历的。
 - **MCP 工具接口**：`PYTHONPATH=backend MINUTESTRACE_MCP_TOKEN=<登录JWT> python -m app.mcp_server` 启动 stdio MCP 服务，只读工具 `search_approved_minutes` / `ask_approved_minutes` / `list_action_items` / `get_approved_minutes`，与 HTTP 相同的 JWT + 可见范围 + 已批准边界；无 Token 或 Token 失效时工具调用直接失败，不提供匿名模式。
+
+## 护城河放大与协作能力（升级 Phase 4）
+
+- **首页即待办**：首屏从图表改为「待核验的结论」清单（审校 / 行动项 / 证据三类），每条带徽章、严重度、详情与「去处理」入口。后端只返回**零件**（`round` / `meeting+owner+due` / `meeting+field`），句子由前端用当前语言组装——否则英文界面里会出现夹生的中文句子。
+- **三维评分**：`evidence` 证据完整性 0.40 / `actionability` 可落实性 0.35 / `structure` 结构完整性 0.25，各自按问题严重度扣分后取加权平均，一个维度坏掉不能被另外两个健康维度掩盖；分数从 `issues_json` **重算**而非另存一列，避免分数与拆解漂移。
+- **多模型对照**：`POST /review-runs/{id}/compare` 返回两个模型输出的差异，按 `missing` / `added` / `wording` / `evidence` 分组，原文与对照并排；措辞比较用字符 bigram Jaccard（阈值 0.45）。
+- **跨会议行动项**：`GET /action-items` 支持状态 / 负责人（`me`）/ 截止（`overdue` / `week` / `none`）/ 搜索；`PATCH /action-items/batch` 批量完成，**部分成功会被明确报告**（处理了几项、跳过几项、为什么跳过），绝不静默丢弃。
+- **实时状态推送**：`/meeting-center/events-ticket` + `/events`、`/review-runs/{id}/events-ticket` + `/events`。`EventSource` 不能带 Authorization header，所以走一次性 JWT ticket；job 表作 outbox，只有签名（`id/status/progress/attempt/lease_owner`）变化的行才推送，前端按 job id 原地打补丁，不整页重渲染。
+- **命令面板（⌘K）**：全局跳转 + 会议远程搜索。搜索打的是**和会议列表同一个端点** `GET /meetings?query=&page_size=8`，不做第二套索引；180ms 防抖 + 请求令牌防竞态。
+- **界面本地化**：界面文案 100% 外置到 `src/locales/`（**553 条**）——中文目录是恒等映射，英文目录承载译文；顶栏一键切换，选择记忆在 `localStorage`；标签、状态、相对时间都在**读取时**解析，切换语言立即生效。
 
 ## 工程门禁与健康检查（阶段 5）
 
-- **PR CI**（`.github/workflows/ci.yml`，PR 与非 main 推送触发）：后端 ruff（pyflakes 门禁，配置见 `pyproject.toml`）+ 全量测试 + 覆盖率门禁（`fail_under` 只升不降）+ `pip-audit`；前端 `vue-tsc` 类型检查构建 + `npm audit --audit-level=high` + Playwright 浏览器回归（closure E2E）。
+- **PR CI**（`.github/workflows/ci.yml`，PR 与非 main 推送触发）：后端 ruff（pyflakes 门禁，配置见 `pyproject.toml`）+ 全量测试 + 覆盖率门禁（`fail_under` 只升不降）+ `pip-audit`；前端 `vue-tsc` 类型检查构建 + `npm audit --audit-level=high` + **设计门禁**（令牌产物一致性 / 令牌对比度 WCAG AA / 首屏体积与跨域字体 / Lighthouse 预算 / **i18n 覆盖率**）+ Playwright 浏览器回归（closure E2E、axe 可访问性、主题一致性、vitals 预算、虚拟列表 DOM 预算、**语言切换与命令面板**）。
 - **安全扫描**（`.github/workflows/security-scan.yml`）：CodeQL（Python + JS/TS）与 gitleaks 密钥扫描，PR/main/每周定时触发。全部 workflow 的第三方 action 钉到完整 commit SHA（注释标注对应大版本），升级时同步改 SHA 与注释。
 - **健康检查**：Worker 每心跳周期写 `mt_worker_heartbeat`（独立线程，长任务不误报）。`GET /health` 为存活+数据库检查（DB 不通返回 503，Worker 状态在响应体 `worker: ok|stale|unknown` 中报告，本地无 Worker 开发/E2E 不受影响）；`GET /health/ready` 为就绪门禁，DB 正常且 Worker 心跳在 `MINUTESTRACE_WORKER_HEALTH_STALE_SECONDS`（默认 120 秒）内才返回 200。部署脚本与生产 workflow 均以 `/health/ready` 为激活门禁，Worker 死亡会触发部署失败/回滚，而不是 API 绿灯下任务无限排队。
 - **文档单一现状源**：功能与运维现状以本 README 为准；`openapi.yaml` 为接口契约；历史报告（`QUALITY_GATE_REPORT.md` 等）只作当时记录，结论已被后续阶段取代时以 README 与代码为准。
@@ -160,6 +230,8 @@ $env:PYTHONPATH = "backend"
 cd frontend
 npm run build
 npm audit --audit-level=high
+npm run check:design
+npm run test:e2e
 ```
 
 质量检查记录见 [`QUALITY_GATE_REPORT.md`](QUALITY_GATE_REPORT.md)。
