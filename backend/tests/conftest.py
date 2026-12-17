@@ -1,4 +1,5 @@
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -11,7 +12,10 @@ os.environ["MINUTESTRACE_DATABASE_URL"] = (
     else f"sqlite:///{(TEST_ROOT / 'test.db').as_posix()}"
 )
 os.environ["MINUTESTRACE_STORAGE_DIR"] = str(TEST_ROOT / "uploads")
-os.environ["MINUTESTRACE_JWT_SECRET"] = "test-secret-with-enough-entropy-0123456789"
+# A fresh signing key per run.  A fixed key written in the repository is a
+# key in every clone of the repository, and the secret scanner treats such a
+# literal as a leaked credential.
+os.environ["MINUTESTRACE_JWT_SECRET"] = secrets.token_hex(32)
 os.environ["MINUTESTRACE_LLM_API_KEY"] = ""
 os.environ["MINUTESTRACE_DEMO_PASSWORD"] = "demo123456"
 

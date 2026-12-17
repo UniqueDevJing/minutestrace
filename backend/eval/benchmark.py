@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import statistics
 import tempfile
 import time
@@ -207,7 +208,9 @@ def main() -> None:
         temporary = tempfile.TemporaryDirectory(prefix="mt-bench-")
         os.environ["MINUTESTRACE_DATABASE_URL"] = f"sqlite:///{(Path(temporary.name) / 'bench.db').as_posix()}"
         os.environ["MINUTESTRACE_STORAGE_DIR"] = str(Path(temporary.name) / "uploads")
-    os.environ.setdefault("MINUTESTRACE_JWT_SECRET", "bench-secret-with-enough-entropy-0123456789")
+    # A fresh signing key per run: a fixed key in the repository is a key
+# in every clone of it, and the secret scanner reads it as a leak.
+    os.environ.setdefault("MINUTESTRACE_JWT_SECRET", secrets.token_hex(32))
     os.environ.setdefault("MINUTESTRACE_LLM_API_KEY", "")
     os.environ.setdefault("MINUTESTRACE_ENVIRONMENT", "development")
 

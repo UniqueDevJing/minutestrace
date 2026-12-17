@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -22,6 +23,20 @@ function findRepositoryPython(): string | null {
 }
 
 const pythonBin = process.env.PYTHON_BIN || findRepositoryPython() || 'python'
+
+/**
+ * The browser suite needs a signing key that satisfies the production rule
+ * (at least 32 characters, otherwise every token trips a PyJWT warning).
+ * A fixed key written in the repository is a key in every clone of the
+ * repository, and the secret scanner treats such a literal as a leaked
+ * credential -- so generate one per run instead.  An explicit environment
+ * variable still wins, so CI can pin one when it has a reason to.
+ */
+function resolveSigningKey(): string {
+  const configured = process.env.MINUTESTRACE_JWT_SECRET
+  if (configured && configured.length >= 32) return configured
+  return randomBytes(32).toString('hex')
+}
 // The ports are configurable because a machine may already reserve the
 // default ones (Windows hands out dynamic ranges that block binds).
 const apiPort = process.env.API_PORT || '8000'
@@ -48,13 +63,10 @@ export default defineConfig({
       command: `"${pythonBin}" -m uvicorn app.main:app --host 127.0.0.1 --port ${apiPort}`,
       cwd: '../backend',
       // The API server starts outside pytest, so it does not inherit the
-      // test fixtures.  Give it an explicit secret: the built-in default is
-      // shorter than HMAC-SHA256 wants, which makes every token emit a
-      // warning, and the production rule requires at least 32 characters.
-      env: {
-        MINUTESTRACE_JWT_SECRET:
-          process.env.MINUTESTRACE_JWT_SECRET || 'e2e-secret-with-enough-entropy-0123456789',
-      },
+      // test fixtures.  Give it an explicit signing key: the built-in
+      // default is shorter than HMAC-SHA256 wants, which makes every token
+      // emit a warning, and the production rule requires 32 characters.
+      env: { MINUTESTRACE_JWT_SECRET: resolveSigningKey() },
       url: `http://127.0.0.1:${apiPort}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
