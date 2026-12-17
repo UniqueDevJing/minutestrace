@@ -19,80 +19,122 @@ from typing import Any
 
 from .context import current_context
 
+# --------------------------------------------------------------------------
+# Fallback registry: a tiny in-process implementation with the same shape.
+#
+# It has to behave like the real client in the ways this module uses it:
+# ``labels(...)`` returns a child that writes into its family under its own
+# label values, so the exposition keeps the labels instead of collapsing
+# every sample of a metric into one series.
+# --------------------------------------------------------------------------
+class _LabeledChild:
+    """A view of one label combination of a metric family."""
+
+    def __init__(self, parent: "_FallbackMetric", key: tuple[str, ...]):
+        self._parent = parent
+        self._key = key
+
+    def labels(self, *args: str, **kwargs: str) -> "_LabeledChild":
+        return self
+
+    def inc(self, amount: float = 1) -> None:
+        self._parent._add(self._key, amount)
+
+    def dec(self, amount: float = 1) -> None:
+        self._parent._add(self._key, -amount)
+
+    def set(self, value: float) -> None:
+        self._parent._assign(self._key, value)
+
+    def observe(self, value: float) -> None:
+        self._parent._observe(self._key, value)
+
+
+class _FallbackMetric:
+    """One metric family plus the label values of every child."""
+
+    metric_type = "untyped"
+
+    def __init__(self, name: str, documentation: str, labelnames: tuple[str, ...]):
+        self.name = name
+        self.documentation = documentation
+        self.labelnames = labelnames
+        self._values: dict[tuple[str, ...], float] = defaultdict(float)
+        self._lock = threading.Lock()
+
+    def _key(self, args: tuple[str, ...], kwargs: dict[str, str]) -> tuple[str, ...]:
+        if not self.labelnames:
+            return ()
+        if args and not kwargs:
+            return tuple(str(value) for value in args)
+        return tuple(str(kwargs.get(label, "")) for label in self.labelnames)
+
+    def labels(self, *args: str, **kwargs: str) -> _LabeledChild:
+        return _LabeledChild(self, self._key(args, kwargs))
+
+    def _add(self, key: tuple[str, ...], amount: float) -> None:
+        with self._lock:
+            self._values[key] += amount
+
+    def _assign(self, key: tuple[str, ...], value: float) -> None:
+        with self._lock:
+            self._values[key] = value
+
+    def _observe(self, key: tuple[str, ...], value: float) -> None:
+        with self._lock:
+            self._values[key] += value
+
+
+class _Counter(_FallbackMetric):
+    metric_type = "counter"
+
+
+class _Gauge(_FallbackMetric):
+    metric_type = "gauge"
+
+
+class _Histogram(_FallbackMetric):
+    metric_type = "histogram"
+
+    def __init__(
+        self,
+        name: str,
+        documentation: str,
+        labelnames: tuple[str, ...],
+        buckets: tuple[float, ...],
+    ):
+        super().__init__(name, documentation, labelnames)
+        self.buckets = buckets
+        self._counts: dict[tuple[str, ...], int] = defaultdict(int)
+        self._sums: dict[tuple[str, ...], float] = defaultdict(float)
+        self._bucket_counts: dict[tuple[str, ...], list[int]] = defaultdict(
+            lambda: [0] * len(self.buckets)
+        )
+
+    def _observe(self, key: tuple[str, ...], value: float) -> None:
+        with self._lock:
+            self._counts[key] += 1
+            self._sums[key] += value
+            for index, bound in enumerate(self.buckets):
+                if value <= bound:
+                    self._bucket_counts[key][index] += 1
+
+
 try:  # pragma: no cover - exercised by whichever branch the env provides
-    from prometheus_client import Counter, Gauge, Histogram, generate_latest
-    from prometheus_client import CONTENT_TYPE_LATEST
+    from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
     PROMETHEUS_AVAILABLE = True
 except Exception:  # pragma: no cover
     PROMETHEUS_AVAILABLE = False
-
-
-# --------------------------------------------------------------------------
-# Fallback registry: a tiny in-process implementation with the same shape.
-# --------------------------------------------------------------------------
-class _Counter:
-    def __init__(self, name: str, documentation: str, labelnames: tuple[str, ...]):
-        self.name = name
-        self.documentation = documentation
-        self.labelnames = labelnames
-        self._values: dict[tuple[str, ...], float] = defaultdict(float)
-        self._lock = threading.Lock()
-
-    def labels(self, *args: str, **kwargs: str) -> "_Counter":
-        return self
-
-    def inc(self, amount: float = 1) -> None:
-        with self._lock:
-            self._values[()] += amount
-
-    def _child(self, **kwargs: str) -> "_Counter":
-        child = _Counter(self.name, self.documentation, self.labelnames)
-        key = tuple(str(kwargs.get(label, "")) for label in self.labelnames)
-        with self._lock:
-            child._values[key] = self._values[key]
-        return child
-
-
-class _Gauge:
-    def __init__(self, name: str, documentation: str, labelnames: tuple[str, ...]):
-        self.name = name
-        self.documentation = documentation
-        self.labelnames = labelnames
-        self._values: dict[tuple[str, ...], float] = defaultdict(float)
-        self._lock = threading.Lock()
-
-    def labels(self, *args: str, **kwargs: str) -> "_Gauge":
-        return self
-
-    def set(self, value: float) -> None:
-        with self._lock:
-            self._values[()] = value
-
-    def inc(self, amount: float = 1) -> None:
-        with self._lock:
-            self._values[()] += amount
-
-    def dec(self, amount: float = 1) -> None:
-        with self._lock:
-            self._values[()] -= amount
-
-
-class _Histogram:
-    def __init__(self, name: str, documentation: str, labelnames: tuple[str, ...], buckets: tuple[float, ...]):
-        self.name = name
-        self.documentation = documentation
-        self.labelnames = labelnames
-        self.buckets = buckets
-        self._counts: dict[tuple[str, ...], list[float]] = defaultdict(list)
-        self._lock = threading.Lock()
-
-    def labels(self, *args: str, **kwargs: str) -> "_Histogram":
-        return self
-
-    def observe(self, value: float) -> None:
-        with self._lock:
-            self._counts[()].append(value)
+    # The public names have to exist even without the optional dependency.
+    # This module is imported while the application starts: a missing name
+    # here would take the whole service down instead of degrading the
+    # metrics, which is exactly how the first CI run failed.
+    Counter = _Counter
+    Gauge = _Gauge
+    Histogram = _Histogram
+    generate_latest = None  # type: ignore[assignment]
+    CONTENT_TYPE_LATEST = "text/plain; version=0.0.4; charset=utf-8"
 
 
 def _metric(factory: Any, name: str, documentation: str, labelnames: tuple[str, ...], buckets: tuple[float, ...] = ()):
@@ -355,7 +397,13 @@ def metrics_payload() -> tuple[bytes, str]:
 
 
 def _render_fallback() -> bytes:
-    """Minimal exposition output when prometheus_client is absent."""
+    """Minimal exposition output when prometheus_client is absent.
+
+    The shape follows the real client: counters are exposed as
+    ``<family>_total``, gauges as ``<family>`` and histograms as
+    ``<family>_bucket`` / ``_count`` / ``_sum``, and every child keeps its
+    own label values instead of collapsing into one series.
+    """
     lines: list[str] = []
     for metric in (
         JOB_STAGE_SECONDS,
@@ -375,27 +423,37 @@ def _render_fallback() -> bytes:
         HTTP_REQUEST_SECONDS,
         EXPORT_TOTAL,
     ):
-        values = getattr(metric, "_values", None)
-        counts = getattr(metric, "_counts", None)
-        lines.append(f"# HELP {metric.name} {metric.documentation}")
-        lines.append(f"# TYPE {metric.name} {'histogram' if counts is not None else 'gauge' if values is not None and metric.__class__.__name__ == '_Gauge' else 'counter'}")
-        if counts is not None:
-            for key, samples in counts.items():
+        family = metric.name
+        if metric.metric_type == "counter" and not family.endswith("_total"):
+            # The real client appends "_total" to a counter family name.
+            family = f"{family}_total"
+        sample = family
+        lines.append(f"# HELP {family} {metric.documentation}")
+        lines.append(f"# TYPE {family} {metric.metric_type}")
+        if metric.metric_type == "histogram":
+            for key, count in metric._counts.items():
+                for index, bound in enumerate(metric.buckets):
+                    label = _labels(metric.labelnames, key, extra=("le", f"{float(bound)}"))
+                    lines.append(f"{sample}_bucket{label} {metric._bucket_counts[key][index]}")
                 label = _labels(metric.labelnames, key)
-                lines.append(f"{metric.name}_count{label} {len(samples)}")
-                lines.append(f"{metric.name}_sum{label} {sum(samples):.6f}")
-        elif values is not None:
-            for key, value in values.items():
+                # The real client closes a histogram with the +Inf bucket.
+                lines.append(f"{sample}_bucket{_labels(metric.labelnames, key, extra=('le', '+Inf'))} {count}")
+                lines.append(f"{sample}_count{label} {count}")
+                lines.append(f"{sample}_sum{label} {metric._sums[key]:.6f}")
+        else:
+            for key, value in metric._values.items():
                 label = _labels(metric.labelnames, key)
-                lines.append(f"{metric.name}{label} {value:g}")
+                lines.append(f"{sample}{label} {value:g}")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _labels(names: tuple[str, ...], values: tuple[str, ...]) -> str:
-    if not names:
+def _labels(names: tuple[str, ...], values: tuple[str, ...], extra: tuple[str, str] | None = None) -> str:
+    pairs = [(name, value) for name, value in zip(names, values)]
+    if extra is not None:
+        pairs.append(extra)
+    if not pairs:
         return ""
-    pairs = ",".join(f'{name}="{value}"' for name, value in zip(names, values))
-    return "{" + pairs + "}"
+    return "{" + ",".join(f'{name}="{value}"' for name, value in pairs) + "}"
 
 
 def snapshot() -> dict[str, Any]:
