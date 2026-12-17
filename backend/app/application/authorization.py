@@ -8,8 +8,15 @@ Two kinds of rule live here:
   answer "may this user see this row?" and return None instead of
   raising an HTTP error, so the transport layer decides how to report the
   refusal.  Refusing foreign rows as "not found" rather than "forbidden"
-  is deliberate: it keeps resource IDs from being enumerable."""
+  is deliberate: it keeps resource IDs from being enumerable.
 
+Two boundaries are enforced here, in this order:
+
+* the **tenant** boundary -- a row of another workspace is not visible,
+  not even to an administrator;
+* the **ownership** boundary -- a member only sees the meetings they
+  own, an administrator sees every meeting of their own workspace.
+"""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -20,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import AgentRun, Meeting, User
+from ..workspaces import workspace_of
 
 
 
@@ -46,9 +54,19 @@ def issue_token(user: User) -> str:
 
 
 def find_visible_meeting(db: Session, meeting_id: int, user: User) -> Meeting | None:
-    """Return the meeting when it exists and is visible to the given user."""
+    """Return the meeting when it exists and is visible to the given user.
+
+    The tenant boundary comes first: a meeting of another workspace is
+    invisible even to an administrator.  An administrator is an
+    administrator *inside* a workspace; a cross-tenant administrator
+    would make the isolation decorative.
+    """
     meeting = db.get(Meeting, meeting_id)
-    if not meeting or (user.role != "admin" and meeting.owner_id != user.id):
+    if not meeting:
+        return None
+    if int(meeting.workspace_id or 1) != workspace_of(user):
+        return None
+    if user.role != "admin" and meeting.owner_id != user.id:
         return None
     return meeting
 

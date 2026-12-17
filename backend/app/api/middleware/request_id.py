@@ -18,7 +18,6 @@ from __future__ import annotations
 import re
 import time
 import uuid
-from typing import MutableMapping
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -76,18 +75,19 @@ class RequestIDMiddleware:
         async def send_wrapper(message: Message) -> None:
             if message["type"] == "http.response.start":
                 status_holder["status"] = message["status"]
-                raw_headers: MutableMapping[str, str] = {
-                    key.decode("latin-1").lower(): value.decode("latin-1")
-                    for key, value in message.get("headers", [])
-                }
-                raw_headers.setdefault(REQUEST_ID_HEADER, request_id)
-                message = {
-                    **message,
-                    "headers": [
-                        (key.encode("latin-1"), value.encode("latin-1"))
-                        for key, value in raw_headers.items()
-                    ],
-                }
+                # The headers are kept as a **list**, not folded into a
+                # dict: a response may legitimately carry the same
+                # header twice (``Set-Cookie`` does, whenever a request
+                # sets more than one cookie), and a dict would silently
+                # drop all but the last one.
+                headers = list(message.get("headers", []))
+                if not any(
+                    key.decode("latin-1").lower() == REQUEST_ID_HEADER for key, _ in headers
+                ):
+                    headers.append(
+                        (REQUEST_ID_HEADER.encode("latin-1"), request_id.encode("latin-1"))
+                    )
+                message = {**message, "headers": headers}
             await send(message)
 
         try:

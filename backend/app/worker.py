@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import os
 import re
+import signal
 import socket
 import subprocess
 import threading
@@ -16,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .agent_graph import build_review_graph
+from .application.events import record_event
 from .ai import QwenClient
 from .config import get_settings
 from .evidence import (
@@ -30,7 +32,7 @@ from .evidence import (
 )
 from .database import SessionLocal, init_db
 from .asr import get_asr_provider
-from .models import AgentRun, AgentStep, Job, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, WorkerHeartbeat, utcnow
+from .models import AgentRun, AgentStep, Job, JobEffect, Meeting, MeetingAsset, MinutesVersion, TranscriptSegment, WorkerHeartbeat, utcnow
 from .observability.logging import get_logger
 from .observability.metrics import (
     observe_job_stage,
@@ -44,8 +46,59 @@ from .utils import digest_text, json_dumps, json_loads
 logger = get_logger("minutestrace.worker")
 
 
-TERMINAL_JOBS = {"succeeded", "failed", "cancelled"}
+TERMINAL_JOBS = {"succeeded", "failed", "cancelled", "dead_letter"}
 WORKER_ID = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+_shutdown_event = threading.Event()
+
+
+def request_shutdown(_signum: int | None = None, _frame: Any = None) -> None:
+    """Stop claiming new jobs and exit cleanly once any in-flight job finishes."""
+    _shutdown_event.set()
+
+
+def is_shutting_down() -> bool:
+    return _shutdown_event.is_set()
+
+
+def install_signal_handlers() -> None:
+    for sig_name in ("SIGTERM", "SIGINT"):
+        sig = getattr(signal, sig_name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, request_shutdown)
+        except (ValueError, OSError):
+            pass
+
+
+def retry_backoff_seconds(attempt: int) -> int:
+    base = max(1, int(getattr(get_settings(), "job_retry_base_seconds", 5)))
+    return min(300, base * (2 ** max(0, attempt - 1)))
+
+
+def get_recorded_effect(db: Session, job_id: int, effect_key: str) -> dict[str, Any] | None:
+    row = db.scalar(
+        select(JobEffect).where(JobEffect.job_id == job_id, JobEffect.effect_key == effect_key)
+    )
+    if row is None:
+        return None
+    return json_loads(row.result_json, {})
+
+
+def record_job_effect(db: Session, job: Job, effect_key: str, result: dict[str, Any]) -> bool:
+    effect = JobEffect(
+        workspace_id=int(job.workspace_id or 1),
+        job_id=job.id,
+        effect_key=effect_key,
+        result_json=json_dumps(result),
+    )
+    db.add(effect)
+    try:
+        db.flush()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False
 
 
 def sign_asset(asset_id: int, expires: int) -> str:
@@ -61,21 +114,35 @@ def public_asset_url(asset_id: int) -> str:
 
 def create_job(db: Session, kind: str, meeting_id: int, idempotency_key: str, asset_id: int | None = None, run_id: int | None = None) -> Job:
     existing = db.scalar(select(Job).where(Job.idempotency_key == idempotency_key))
-    if existing and existing.status not in {"failed", "cancelled"}:
+    if existing and existing.status not in {"failed", "cancelled", "dead_letter"}:
         return existing
     if existing:
-        if existing.attempt >= get_settings().job_max_attempts:
+        limit = int(getattr(existing, "max_attempts", 0) or get_settings().job_max_attempts)
+        if existing.attempt >= limit:
             return existing
         existing.status = "queued"
         existing.progress = 0
         existing.error = ""
         existing.lease_owner = ""
         existing.lease_expires_at = None
+        existing.available_at = None
+        existing.dead_lettered_at = None
         existing.attempt += 1
         existing.updated_at = utcnow()
         db.commit()
         return existing
-    job = Job(kind=kind, meeting_id=meeting_id, asset_id=asset_id, run_id=run_id, idempotency_key=idempotency_key)
+    # The job inherits the tenant of the meeting it works on, so that a
+    # queue query never has to join the meeting back.
+    meeting = db.get(Meeting, meeting_id)
+    job = Job(
+        workspace_id=int(meeting.workspace_id) if meeting is not None else 1,
+        kind=kind,
+        meeting_id=meeting_id,
+        asset_id=asset_id,
+        run_id=run_id,
+        idempotency_key=idempotency_key,
+        max_attempts=get_settings().job_max_attempts,
+    )
     db.add(job)
     try:
         db.commit()
@@ -275,6 +342,7 @@ def split_audio_assets(db: Session, asset: MeetingAsset) -> list[tuple[MeetingAs
         ))
         if not chunk:
             chunk = MeetingAsset(
+                workspace_id=int(asset.workspace_id),
                 meeting_id=asset.meeting_id,
                 file_name=chunk_path.name,
                 media_type="audio/wav",
@@ -304,7 +372,12 @@ def asr_transcribe(db: Session, asset: MeetingAsset, offset_ms: int = 0) -> list
 
 
 def transcribe_job(db: Session, job: Job) -> None:
-    asset = db.get(MeetingAsset, job.asset_id)
+    recorded = get_recorded_effect(db, job.id, "transcript_version")
+    if recorded is not None:
+        job.progress = 100
+        job.result_json = json_dumps(recorded)
+        return
+    asset = db.get(MeetingAsset, job.asset_id) if job.asset_id is not None else None
     if not asset:
         raise RuntimeError("没有可转写的会议资料")
     path = Path(asset.storage_path)
@@ -327,8 +400,10 @@ def transcribe_job(db: Session, job: Job) -> None:
     if not segments:
         raise RuntimeError("资料中没有可用的转写内容")
     version = create_transcript_version(db, job.meeting_id, segments, source_asset_id=asset.id)
+    result_payload = {"segments": len(segments), "transcript_version": version}
+    record_job_effect(db, job, "transcript_version", result_payload)
     job.progress = 100
-    job.result_json = json_dumps({"segments": len(segments), "transcript_version": version})
+    job.result_json = json_dumps(result_payload)
 
 
 def _validated_words(raw: Any) -> list[dict[str, Any]]:
@@ -367,6 +442,11 @@ def create_transcript_version(
     """Append a new current transcript version; older versions stay citable."""
     # Serialise version allocation per meeting where row locks exist.
     db.execute(select(Meeting.id).where(Meeting.id == meeting_id).with_for_update()).scalar_one()
+    # The tenant is copied from the meeting so that a transcript row can
+    # never be read across a workspace boundary.
+    workspace_id = int(
+        db.scalar(select(Meeting.workspace_id).where(Meeting.id == meeting_id)) or 1
+    )
     next_version = (
         db.scalar(select(func.max(TranscriptSegment.version)).where(
             TranscriptSegment.meeting_id == meeting_id)) or 0
@@ -378,6 +458,7 @@ def create_transcript_version(
     )
     for ordinal, segment in enumerate(segments, 1):
         db.add(TranscriptSegment(
+            workspace_id=workspace_id,
             meeting_id=meeting_id,
             version=next_version,
             is_current=True,
@@ -453,6 +534,11 @@ def minutes_job(db: Session, job: Job) -> None:
     any chunk falls back to deterministic extraction for that chunk and is
     recorded in _meta instead of silently producing a partial document.
     """
+    recorded = get_recorded_effect(db, job.id, "minutes_version")
+    if recorded is not None:
+        job.progress = 100
+        job.result_json = json_dumps(recorded)
+        return
     meeting = db.get(Meeting, job.meeting_id)
     segments = current_segments(db, job.meeting_id)
     if not meeting or not segments:
@@ -523,6 +609,7 @@ def minutes_job(db: Session, job: Job) -> None:
     db.execute(select(Meeting.id).where(Meeting.id == meeting.id).with_for_update()).scalar_one()
     next_version = (db.scalar(select(func.max(MinutesVersion.version)).where(MinutesVersion.meeting_id == meeting.id)) or 0) + 1
     version = MinutesVersion(
+        workspace_id=int(meeting.workspace_id or 1),
         meeting_id=meeting.id,
         version=next_version,
         status="draft",
@@ -532,8 +619,20 @@ def minutes_job(db: Session, job: Job) -> None:
     )
     db.add(version)
     db.flush()
-    job.progress = 100
-    job.result_json = json_dumps({
+    record_event(
+        db,
+        "minutes.generated",
+        aggregate_type="meeting",
+        aggregate_id=meeting.id,
+        workspace_id=int(meeting.workspace_id or 1),
+        payload={
+            "minutes_version_id": version.id,
+            "version": next_version,
+            "generation_source": generation_source,
+            "provider_status": client.last_call_status,
+        },
+    )
+    result_payload = {
         "minutes_version_id": version.id,
         "generation_source": generation_source,
         "provider_status": client.last_call_status,
@@ -542,10 +641,18 @@ def minutes_job(db: Session, job: Job) -> None:
         "chunks": len(chunks),
         "item_coverage": metrics["item_coverage"],
         "segment_coverage": metrics["segment_coverage"],
-    })
+    }
+    record_job_effect(db, job, "minutes_version", result_payload)
+    job.progress = 100
+    job.result_json = json_dumps(result_payload)
 
 
 def review_job(db: Session, job: Job) -> None:
+    recorded = get_recorded_effect(db, job.id, "agent_review")
+    if recorded is not None:
+        job.progress = 100
+        job.result_json = json_dumps(recorded)
+        return
     run = db.get(AgentRun, job.run_id)
     if not run:
         raise RuntimeError("Agent 运行不存在")
@@ -604,8 +711,23 @@ def review_job(db: Session, job: Job) -> None:
     if claimed.rowcount != 1:
         db.rollback(); db.refresh(run); run.status = "cancelled"; job.status = "cancelled"; db.commit(); return
     db.refresh(run)
+    result_payload = {"run_id": run.id, "score": run.score}
+    record_job_effect(db, job, "agent_review", result_payload)
     job.progress = 100
-    job.result_json = json_dumps({"run_id": run.id, "score": run.score})
+    job.result_json = json_dumps(result_payload)
+    record_event(
+        db,
+        "review.completed",
+        aggregate_type="agent_run",
+        aggregate_id=run.id,
+        workspace_id=int(run.workspace_id or 1),
+        payload={
+            "meeting_id": run.meeting_id,
+            "score": run.score,
+            "status": run.status,
+            "rounds": run.current_round,
+        },
+    )
 
 
 def _lease_deadline() -> datetime:
@@ -685,14 +807,20 @@ def process(job_id: int, lease_owner: str | None = None) -> None:
             job = db.get(Job, job_id)
             if job.lease_owner not in ("", owner):
                 return
-            should_retry = job.attempt < get_settings().job_max_attempts
-            job.status = "queued" if should_retry else "failed"
+            should_retry = job.attempt < (int(getattr(job, "max_attempts", 0) or get_settings().job_max_attempts))
+            job.status = "queued" if should_retry else "dead_letter"
+            job.available_at = (
+                utcnow() + timedelta(seconds=retry_backoff_seconds(job.attempt))
+                if should_retry
+                else None
+            )
+            job.dead_lettered_at = None if should_retry else utcnow()
             job.error = str(exc)[:2000]
             if job.run_id:
                 run = db.get(AgentRun, job.run_id)
                 if run:
                     run.status = "queued" if should_retry else "failed"
-            outcome = "retrying" if should_retry else "failed"
+            outcome = "retrying" if should_retry else "dead_letter"
         finally:
             stop_heartbeat.set()
             if heartbeat:
@@ -720,20 +848,35 @@ def process(job_id: int, lease_owner: str | None = None) -> None:
 
 
 def claim_next_job(db: Session, lease_owner: str | None = None) -> int | None:
+    if is_shutting_down():
+        return None
     owner = lease_owner or WORKER_ID
-    job = db.scalar(select(Job).where(Job.status == "queued").order_by(Job.created_at).limit(1))
+    now = utcnow()
+    job = db.scalar(
+        select(Job)
+        .where(
+            Job.status == "queued",
+            or_(Job.available_at.is_(None), Job.available_at <= now),
+        )
+        .order_by(Job.created_at)
+        .limit(1)
+    )
     if not job:
         return None
     # How long did this job wait before a worker picked it up?  This is the
     # number operators need when the queue looks stuck.
-    queued_seconds = max(0.0, (utcnow() - job.created_at).total_seconds())
+    queued_seconds = max(0.0, (now - job.created_at).total_seconds())
     observe_queue_age(queued_seconds)
     changed = db.execute(
         update(Job)
-        .where(Job.id == job.id, Job.status == "queued")
+        .where(
+            Job.id == job.id,
+            Job.status == "queued",
+            or_(Job.available_at.is_(None), Job.available_at <= now),
+        )
         .values(
             status="running",
-            heartbeat_at=utcnow(),
+            heartbeat_at=now,
             lease_owner=owner,
             lease_expires_at=_lease_deadline(),
         )
@@ -762,8 +905,9 @@ def recover_stale_jobs(db: Session) -> int:
     stale = list(db.scalars(select(Job).where(Job.status == "running", _stale_condition(cutoff))))
     recovered = 0
     for job in stale:
-        should_retry = job.attempt < get_settings().job_max_attempts
-        next_status = "queued" if should_retry else "failed"
+        limit = int(getattr(job, "max_attempts", 0) or get_settings().job_max_attempts)
+        should_retry = job.attempt < limit
+        next_status = "queued" if should_retry else "dead_letter"
         condition = Job.lease_expires_at.is_(None) if job.lease_expires_at is None else (
             Job.lease_expires_at == job.lease_expires_at
         )
@@ -772,9 +916,15 @@ def recover_stale_jobs(db: Session) -> int:
             .where(Job.id == job.id, Job.status == "running", condition)
             .values(
                 status=next_status,
-                error="任务租约过期，已自动恢复" if should_retry else "任务超过最大重试次数",
+                error="任务租约过期，已自动恢复" if should_retry else "任务超过最大重试次数，已转入死信队列",
                 lease_owner="",
                 lease_expires_at=None,
+                available_at=(
+                    utcnow() + timedelta(seconds=retry_backoff_seconds(job.attempt))
+                    if should_retry
+                    else None
+                ),
+                dead_lettered_at=None if should_retry else utcnow(),
             )
         )
         if changed.rowcount != 1:
@@ -785,7 +935,7 @@ def recover_stale_jobs(db: Session) -> int:
             db.execute(
                 update(AgentRun)
                 .where(AgentRun.id == job.run_id, AgentRun.status == "running")
-                .values(status=next_status)
+                .values(status="queued" if should_retry else "failed")
             )
     db.commit()
     return recovered
@@ -825,6 +975,7 @@ def _worker_heartbeat_loop(stop: threading.Event) -> None:
 
 def run_forever() -> None:
     init_db()
+    install_signal_handlers()
     with SessionLocal() as db:
         # No seed() here: API lifespan owns seeding. API+Worker starting
         # together on a fresh DB otherwise race the seed inserts and one
@@ -834,26 +985,29 @@ def run_forever() -> None:
     stop_heartbeat = threading.Event()
     threading.Thread(target=_worker_heartbeat_loop, args=(stop_heartbeat,), daemon=True).start()
     last_recovery = time.monotonic()
-    while True:
-        # Periodic recovery: a worker that dies mid-job must not strand the
-        # job until the next process restart.
-        if time.monotonic() - last_recovery >= get_settings().worker_recovery_interval_seconds:
+    try:
+        while not _shutdown_event.is_set():
+            # Periodic recovery: a worker that dies mid-job must not strand the
+            # job until the next process restart.
+            if time.monotonic() - last_recovery >= get_settings().worker_recovery_interval_seconds:
+                with SessionLocal() as db:
+                    recover_stale_jobs(db)
+                last_recovery = time.monotonic()
             with SessionLocal() as db:
-                recover_stale_jobs(db)
-            last_recovery = time.monotonic()
-        with SessionLocal() as db:
-            job_id = claim_next_job(db)
-            # Publish the queue depth so the metric is fresh even when no
-            # job is running.
-            try:
-                depth = db.scalar(select(func.count(Job.id)).where(Job.status == "queued")) or 0
-                set_queue_depth(depth)
-            except Exception:
-                db.rollback()
-        if job_id:
-            process(job_id)
-        else:
-            time.sleep(1.5)
+                job_id = claim_next_job(db)
+                # Publish the queue depth so the metric is fresh even when no
+                # job is running.
+                try:
+                    depth = db.scalar(select(func.count(Job.id)).where(Job.status == "queued")) or 0
+                    set_queue_depth(depth)
+                except Exception:
+                    db.rollback()
+            if job_id:
+                process(job_id)
+            else:
+                _shutdown_event.wait(1.5)
+    finally:
+        stop_heartbeat.set()
 
 
 if __name__ == "__main__":

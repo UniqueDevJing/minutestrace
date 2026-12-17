@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ...application.authorization import hash_password
 from ...application.read_models import observability_payload
 from ...application.serializers import model_config_dict, prompt_dict
+from ...workspaces import workspace_of
 from ...database import get_db
 from ...infrastructure.search.index import corpus_stats
 from ...models import (
@@ -145,10 +146,11 @@ def list_employees(db: Session = Depends(get_db), _: User = Depends(require_admi
 
 
 @router.post("/admin/employees", status_code=201)
-def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db), _: User = Depends(require_admin)) -> dict[str, Any]:
+def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)) -> dict[str, Any]:
     if db.scalar(select(User).where(User.username == payload.username)):
         raise HTTPException(status_code=409, detail="用户名已存在")
     user = User(
+        workspace_id=workspace_of(admin),
         username=payload.username,
         display_name=payload.display_name,
         password_hash=hash_password(payload.password),

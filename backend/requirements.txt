@@ -18,3 +18,4 @@ reportlab==4.4.4
 # a fallback for environments without it, but production should expose real
 # client metrics, so this is a runtime dependency and not an optional extra.
 prometheus-client==0.26.0
+mcp==2.3.0

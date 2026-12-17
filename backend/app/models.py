@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -26,8 +27,50 @@ class TimestampMixin:
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
 
-class User(Base, TimestampMixin):
+#: The workspace every installation starts in.  A workspace is the tenant
+#: boundary: a user can only ever see the rows of the workspace they
+#: belong to, and an administrator is an administrator *inside* that
+#: workspace, not across all of them.
+DEFAULT_WORKSPACE_ID = 1
+
+
+class Workspace(Base, TimestampMixin):
+    """租户。
+
+    The workspace is the unit of isolation.  Every business row carries a
+    ``workspace_id``; the authorization layer refuses a row whose
+    workspace is not the caller's, which is what turns "one deployment,
+    one company" into "one deployment, many companies".
+    """
+
+    __tablename__ = "mt_workspace"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class WorkspaceMixin:
+    """The tenant a row belongs to.
+
+    ``workspace_id`` is denormalised onto the child tables on purpose.
+    The retrieval index and the export filters answer "which rows may
+    this tenant see" with an index scan; a join per row would put the
+    tenant boundary back into the hot path.
+
+    The default is the default workspace: a row written before the
+    column existed belongs to the workspace the installation started in.
+    """
+
+    workspace_id: Mapped[int] = mapped_column(Integer, default=DEFAULT_WORKSPACE_ID, nullable=False)
+
+
+class User(WorkspaceMixin, Base, TimestampMixin):
     __tablename__ = "mt_user"
+    __table_args__ = (
+        Index("ix_mt_user_workspace_id", "workspace_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
@@ -37,10 +80,10 @@ class User(Base, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
-class Meeting(Base, TimestampMixin):
+class Meeting(WorkspaceMixin, Base, TimestampMixin):
     __tablename__ = "mt_meeting"
     __table_args__ = (
-        Index("ix_mt_meeting_owner_starts_at", "owner_id", "starts_at"),
+        Index("ix_mt_meeting_workspace_owner_starts_at", "workspace_id", "owner_id", "starts_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -54,7 +97,7 @@ class Meeting(Base, TimestampMixin):
     participants_json: Mapped[str] = mapped_column(Text, default="[]")
 
 
-class MeetingAsset(Base, TimestampMixin):
+class MeetingAsset(WorkspaceMixin, Base, TimestampMixin):
     __tablename__ = "mt_asset"
     __table_args__ = (UniqueConstraint("meeting_id", "sha256", name="uq_mt_asset_meeting_sha"),)
 
@@ -69,7 +112,7 @@ class MeetingAsset(Base, TimestampMixin):
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
-class Job(Base, TimestampMixin):
+class Job(WorkspaceMixin, Base, TimestampMixin):
     __tablename__ = "mt_job"
     __table_args__ = (UniqueConstraint("idempotency_key", name="uq_mt_job_idempotency"),)
 
@@ -85,13 +128,30 @@ class Job(Base, TimestampMixin):
     result_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str] = mapped_column(Text, default="")
     attempt: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    available_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    dead_lettered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Lease fencing: only the worker named here may renew/complete the job.
     lease_owner: Mapped[str] = mapped_column(String(64), default="")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class TranscriptSegment(Base, TimestampMixin):
+class JobEffect(WorkspaceMixin, Base, TimestampMixin):
+    """Idempotent side-effect ledger for retried or re-claimed jobs."""
+
+    __tablename__ = "mt_job_effect"
+    __table_args__ = (
+        UniqueConstraint("job_id", "effect_key", name="uq_mt_job_effect_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("mt_job.id"), index=True)
+    effect_key: Mapped[str] = mapped_column(String(120))
+    result_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class TranscriptSegment(WorkspaceMixin, Base, TimestampMixin):
     """One segment of one transcript version.
 
     Re-transcription and manual edits create a new version instead of
@@ -127,7 +187,7 @@ class TranscriptSegment(Base, TimestampMixin):
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
-class MinutesVersion(Base, TimestampMixin):
+class MinutesVersion(WorkspaceMixin, Base, TimestampMixin):
     __tablename__ = "mt_minutes_version"
     __table_args__ = (
         UniqueConstraint("meeting_id", "version", name="uq_mt_minutes_meeting_version"),
@@ -145,7 +205,7 @@ class MinutesVersion(Base, TimestampMixin):
     created_by: Mapped[int] = mapped_column(ForeignKey("mt_user.id"))
 
 
-class ActionItem(Base, TimestampMixin):
+class ActionItem(WorkspaceMixin, Base, TimestampMixin):
     """一个行动项。
 
     ``owner_name`` / ``due_text`` hold the *value*; an empty string means
@@ -181,7 +241,7 @@ class ActionItem(Base, TimestampMixin):
     evidence_json: Mapped[str] = mapped_column(Text, default="[]")
 
 
-class MinutesItem(Base):
+class MinutesItem(WorkspaceMixin, Base):
     """One structured item of a minutes version.
 
     The minutes payload used to exist only as a JSON blob, which forced
@@ -224,7 +284,7 @@ class MinutesItem(Base):
     fact_kind: Mapped[str] = mapped_column(String(24), default="")
 
 
-class EvidenceLink(Base):
+class EvidenceLink(WorkspaceMixin, Base):
     """Item -> transcript segment 关系。
 
     The link table is what makes "evidence coverage" a number the
@@ -245,7 +305,7 @@ class EvidenceLink(Base):
     segment_id: Mapped[int] = mapped_column(Integer, index=True)
 
 
-class SearchChunk(Base):
+class SearchChunk(WorkspaceMixin, Base):
     """可检索文本块：一条纪要条目的检索投影。
 
     One chunk per indexable item.  ``token_count`` is the length of the
@@ -255,13 +315,16 @@ class SearchChunk(Base):
 
     ``owner_id`` is denormalised from the meeting so that the corpus
     statistics can be aggregated with an index-only scan and the
-    permission filter never needs a join.
+    permission filter never needs a join.  ``workspace_id`` is
+    denormalised next to it for the same reason: the tenant boundary
+    has to be enforced *inside* the same index scan, otherwise a query
+    of one tenant could reach the rows of another one.
     """
 
     __tablename__ = "mt_search_chunk"
     __table_args__ = (
         UniqueConstraint("minutes_version_id", "minutes_item_id", name="uq_mt_search_chunk_item"),
-        Index("ix_mt_search_chunk_owner_len", "owner_id", "token_count"),
+        Index("ix_mt_search_chunk_workspace_owner_len", "workspace_id", "owner_id", "token_count"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -275,7 +338,7 @@ class SearchChunk(Base):
     token_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class SearchPosting(Base):
+class SearchPosting(WorkspaceMixin, Base):
     """倒排表：term -> chunk。
 
     The postings are what turn retrieval from "tokenize every document on
@@ -287,18 +350,20 @@ class SearchPosting(Base):
     else -- the term frequency, the length of the document it points at
     (``doc_len``, denormalised from the chunk) and the meeting it belongs
     to -- so that the covering index
-    ``(term, owner_id, chunk_id, tf, doc_len, meeting_id)`` answers the
-    candidate query entirely from the index.  The owner is denormalised
-    too, which keeps the permission boundary inside the same index scan
-    instead of a join per candidate row.
+    ``(term, workspace_id, owner_id, chunk_id, tf, doc_len, meeting_id)``
+    answers the candidate query entirely from the index.  The owner and
+    the workspace are denormalised too, which keeps both the permission
+    boundary and the tenant boundary inside the same index scan instead
+    of a join per candidate row.
     """
 
     __tablename__ = "mt_search_posting"
     __table_args__ = (
         UniqueConstraint("term", "chunk_id", name="uq_mt_search_posting_pair"),
         Index(
-            "ix_mt_search_posting_term_owner",
+            "ix_mt_search_posting_term_workspace_owner",
             "term",
+            "workspace_id",
             "owner_id",
             "chunk_id",
             "tf",
@@ -318,7 +383,46 @@ class SearchPosting(Base):
     doc_len: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class CorpusVersion(Base):
+class SearchVector(WorkspaceMixin, Base):
+    """向量投影：倒排索引之外的第二条召回通道。
+
+    The inverted index finds the documents that *contain* the words of the
+    question.  It cannot find the document that talks about the same thing
+    in other words -- and a meeting corpus is full of exactly that: the
+    same decision restated in a later meeting, the same topic named with
+    a different word.
+
+    This table holds one dense vector per searchable chunk.  The vector is
+    produced by a pluggable embedding provider (see
+    ``app.infrastructure.embedding``): the default one is deterministic
+    and works offline, so the second channel is available on a machine
+    that has no model endpoint at all.
+
+    The vector is stored as packed float32 rather than as JSON text, so
+    that the scan over the visible corpus decodes bytes instead of
+    parsing a document per candidate.
+    """
+
+    __tablename__ = "mt_search_vector"
+    __table_args__ = (
+        UniqueConstraint("chunk_id", "model", name="uq_mt_search_vector_chunk_model"),
+        Index("ix_mt_search_vector_workspace_owner", "workspace_id", "owner_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chunk_id: Mapped[int] = mapped_column(ForeignKey("mt_search_chunk.id"))
+    meeting_id: Mapped[int] = mapped_column(ForeignKey("mt_meeting.id"), index=True)
+    owner_id: Mapped[int] = mapped_column(Integer, default=0)
+    minutes_item_id: Mapped[int] = mapped_column(ForeignKey("mt_minutes_item.id"))
+    # Which provider produced the vector.  A different provider means a
+    # different vector space, so the two cannot be compared; the name
+    # keeps them apart instead of mixing them.
+    model: Mapped[str] = mapped_column(String(60), default="")
+    dimension: Mapped[int] = mapped_column(Integer, default=0)
+    vector: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class CorpusVersion(WorkspaceMixin, Base):
     """语料版本：某个会议的可检索语料状态。
 
     ``corpus_version`` increments on every rebuild, so an operator can
@@ -339,7 +443,7 @@ class CorpusVersion(Base):
     built_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
-class AgentRun(Base, TimestampMixin):
+class AgentRun(WorkspaceMixin, Base, TimestampMixin):
     __tablename__ = "mt_agent_run"
     __table_args__ = (
         Index("ix_mt_agent_run_minutes_version", "minutes_version_id"),
@@ -448,6 +552,131 @@ class EmployeeProfile(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("mt_user.id"), index=True)
     department_id: Mapped[int | None] = mapped_column(ForeignKey("mt_department.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(120), default="")
+
+
+class AuthSession(WorkspaceMixin, Base):
+    """会话：一个登录会话的一条记录。
+
+    The session is what makes a logout *immediate*.  The access token
+    carries the id of the session it was issued for; the server refuses
+    a token whose session has been revoked.  Before this table existed a
+    logout was a suggestion: the token stayed valid for up to twelve
+    hours.
+
+    ``family_id`` groups the tokens of one login.  Every rotation
+    replaces one member of the family with a new one, and the replaced
+    member remembers its successor -- which is how a *replayed* refresh
+    token is detected: presenting a token that was already rotated away
+    means the token was stolen, and the whole family is revoked.
+    """
+
+    __tablename__ = "mt_auth_session"
+    __table_args__ = (
+        Index("ix_mt_auth_session_user", "user_id"),
+        Index("ix_mt_auth_session_family", "family_id"),
+        Index("ix_mt_auth_session_refresh_hash", "refresh_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("mt_user.id"))
+    family_id: Mapped[str] = mapped_column(String(64))
+    # The hash of the refresh token, never the token itself: a dump of
+    # this table must not hand out a usable credential.
+    refresh_hash: Mapped[str] = mapped_column(String(64))
+    issued_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime)
+    refresh_expires_at: Mapped[datetime] = mapped_column(DateTime)
+    # The session that replaced this one; set when the token is rotated.
+    rotated_to_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoked_reason: Mapped[str] = mapped_column(String(120), default="")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(240), default="")
+
+
+class DecisionLineage(WorkspaceMixin, Base):
+    """决策谱系：一条结论后来被哪次会议改写了。
+
+    A decision that a later meeting replaced must not be quoted as if it
+    were still true.  This row says which decision was replaced, when,
+    and by which wording -- so that an answer can carry the date of the
+    update instead of presenting a stale conclusion as fact.
+    """
+
+    __tablename__ = "mt_decision_lineage"
+    __table_args__ = (
+        Index("ix_mt_decision_lineage_workspace_meeting", "workspace_id", "meeting_id"),
+        Index("ix_mt_decision_lineage_workspace_status", "workspace_id", "status"),
+        UniqueConstraint("minutes_item_id", name="uq_mt_decision_lineage_item"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    minutes_item_id: Mapped[int] = mapped_column(ForeignKey("mt_minutes_item.id"))
+    meeting_id: Mapped[int] = mapped_column(ForeignKey("mt_meeting.id"))
+    decision_text: Mapped[str] = mapped_column(Text)
+    # The text without punctuation and spacing: the form two decisions
+    # are compared in.
+    normalized_text: Mapped[str] = mapped_column(String(400), default="")
+    decided_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    # The decision this one replaces, and the decision that replaces
+    # this one.
+    supersedes_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    superseded_by_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class DomainEvent(WorkspaceMixin, Base):
+    """领域事件：业务上发生了什么。
+
+    An event is a *fact about the domain*, not about a request: "the
+    minutes of meeting 7 were approved", "the action item 12 was
+    completed".  It is written in the same transaction as the change it
+    describes, so an event without its change -- or a change without its
+    event -- cannot happen.
+    """
+
+    __tablename__ = "mt_domain_event"
+    __table_args__ = (
+        Index("ix_mt_domain_event_workspace_type_time", "workspace_id", "event_type", "occurred_at"),
+        Index("ix_mt_domain_event_workspace_aggregate", "workspace_id", "aggregate_type", "aggregate_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(60))
+    aggregate_type: Mapped[str] = mapped_column(String(40))
+    aggregate_id: Mapped[int] = mapped_column(Integer)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("mt_user.id"), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class AuditLog(WorkspaceMixin, Base):
+    """审计流：谁在何时做了什么。
+
+    The audit trail answers the question a domain event cannot: *who*.
+    It also records the refusals -- a write that was denied is exactly
+    the entry an operator looks for.
+    """
+
+    __tablename__ = "mt_audit_log"
+    __table_args__ = (
+        Index("ix_mt_audit_log_workspace_time", "workspace_id", "occurred_at"),
+        Index("ix_mt_audit_log_workspace_actor", "workspace_id", "actor_id", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    action: Mapped[str] = mapped_column(String(60))
+    target_type: Mapped[str] = mapped_column(String(40))
+    target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("mt_user.id"), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    outcome: Mapped[str] = mapped_column(String(20), default="success")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(240), default="")
+    detail_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
 class WorkerHeartbeat(Base):

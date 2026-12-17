@@ -37,6 +37,23 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     apply_migrations(engine)
     _backfill_derived_columns()
+    _ensure_default_workspace()
+
+
+def _ensure_default_workspace() -> None:
+    """Make sure the tenant the installation starts in exists.
+
+    The migration inserts the row for an existing database; this covers
+    the fresh one, where ``create_all`` only creates the empty table.
+    """
+    from .workspaces import ensure_default_workspace
+
+    session = SessionLocal()
+    try:
+        ensure_default_workspace(session)
+        session.commit()
+    finally:
+        session.close()
 
 
 def _backfill_derived_columns() -> None:
@@ -67,6 +84,9 @@ _MIGRATION_COLUMNS: dict[str, dict[str, str]] = {
     "mt_job": {
         "lease_owner": "VARCHAR(64) NOT NULL DEFAULT ''",
         "lease_expires_at": "DATETIME NULL",
+        "available_at": "DATETIME NULL",
+        "max_attempts": "INTEGER NOT NULL DEFAULT 3",
+        "dead_lettered_at": "DATETIME NULL",
     },
     "mt_transcript_segment": {
         "version": "INTEGER NOT NULL DEFAULT 1",
@@ -106,6 +126,36 @@ _MIGRATION_COLUMNS: dict[str, dict[str, str]] = {
         "doc_len": "INTEGER NOT NULL DEFAULT 0",
     },
 }
+
+#: Phase 5: every business table gains the tenant it belongs to.
+#:
+#: The column is added as NOT NULL with the default workspace as its
+#: default value, so a row written before the change belongs to the
+#: workspace the installation started in.  Nothing is deleted and
+#: nothing is rewritten -- the isolation boundary is a *filter*, and a
+#: filter that is not enforced anywhere is worse than no column at all.
+_WORKSPACE_TABLES = (
+    "mt_user",
+    "mt_meeting",
+    "mt_asset",
+    "mt_job",
+    "mt_transcript_segment",
+    "mt_minutes_version",
+    "mt_action_item",
+    "mt_minutes_item",
+    "mt_evidence_link",
+    "mt_search_chunk",
+    "mt_search_posting",
+    "mt_corpus_version",
+    "mt_agent_run",
+)
+
+for _workspace_table in _WORKSPACE_TABLES:
+    _MIGRATION_COLUMNS.setdefault(_workspace_table, {})["workspace_id"] = (
+        "INTEGER NOT NULL DEFAULT 1"
+    )
+del _workspace_table
+
 _MIGRATION_UNIQUE_INDEXES = (
     ("uq_mt_segment_meeting_version_ordinal", "mt_transcript_segment", "meeting_id, version, ordinal"),
     ("uq_mt_minutes_meeting_version", "mt_minutes_version", "meeting_id, version"),
@@ -129,6 +179,13 @@ _MIGRATION_INDEXES = (
     ("ix_mt_search_posting_term_owner", "mt_search_posting", "term, owner_id, chunk_id, tf, doc_len, meeting_id"),
     ("ix_mt_search_posting_owner_id", "mt_search_posting", "owner_id"),
     ("ix_mt_search_chunk_owner_len", "mt_search_chunk", "owner_id, token_count"),
+    # Phase 5: the tenant key joins the covering indexes of the retrieval
+    # tables, so the isolation filter is answered from the index instead
+    # of a join per candidate row.
+    ("ix_mt_search_posting_term_workspace_owner", "mt_search_posting", "term, workspace_id, owner_id, chunk_id, tf, doc_len, meeting_id"),
+    ("ix_mt_search_chunk_workspace_owner_len", "mt_search_chunk", "workspace_id, owner_id, token_count"),
+    ("ix_mt_meeting_workspace_owner_starts_at", "mt_meeting", "workspace_id, owner_id, starts_at"),
+    ("ix_mt_user_workspace_id", "mt_user", "workspace_id"),
 )
 
 #: Indexes that a newer index already covers.  They are dropped instead of
@@ -151,9 +208,15 @@ _MIGRATION_DROP_INDEXES = (
     ("ix_mt_evidence_link_meeting_id", "mt_evidence_link"),
     ("ix_mt_evidence_link_minutes_item_id", "mt_evidence_link"),
     ("ix_mt_corpus_version_meeting_id", "mt_corpus_version"),
+    # Phase 5: these three are replaced by the versions that carry the
+    # tenant key.  They are dropped rather than kept: a shorter prefix
+    # of a longer index only costs write amplification and disk.
+    ("ix_mt_search_posting_term_owner", "mt_search_posting"),
+    ("ix_mt_search_chunk_owner_len", "mt_search_chunk"),
+    ("ix_mt_meeting_owner_starts_at", "mt_meeting"),
 )
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _applied_versions(bind) -> set[int]:
@@ -214,11 +277,68 @@ def _phase2_data_migration(connection, tables: set[str]) -> None:
         ))
 
 
+def _phase5_data_migration(connection, tables: set[str]) -> None:
+    """The data fixes the tenant column needs, applied exactly once.
+
+    * The default workspace gets its row.  Every existing row points at
+      it, so the installation keeps working exactly as before -- but the
+      row has to exist, because a filter on a missing row finds nothing.
+    * The retrieval tables carry the tenant of their meeting.  They are
+      written by the corpus builder, which knows the meeting; the rows
+      that predate the column are copied here so that the isolation
+      filter is right for them too.
+    """
+    from sqlalchemy import text
+
+    if "mt_workspace" in tables:
+        insert = text(
+            "INSERT INTO mt_workspace (id, name, slug, enabled, created_at, updated_at) "
+            "VALUES (1, '默认工作区', 'default', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        )
+        try:
+            connection.execute(insert)
+        except Exception:  # a concurrent starter won the race
+            pass
+    if "mt_search_chunk" in tables and "mt_meeting" in tables:
+        connection.execute(text(
+            "UPDATE mt_search_chunk SET workspace_id = COALESCE("
+            "(SELECT m.workspace_id FROM mt_meeting m WHERE m.id = mt_search_chunk.meeting_id), 1) "
+            "WHERE workspace_id IS NULL OR workspace_id = 0"
+        ))
+    if "mt_search_posting" in tables and "mt_meeting" in tables:
+        connection.execute(text(
+            "UPDATE mt_search_posting SET workspace_id = COALESCE("
+            "(SELECT m.workspace_id FROM mt_meeting m WHERE m.id = mt_search_posting.meeting_id), 1) "
+            "WHERE workspace_id IS NULL OR workspace_id = 0"
+        ))
+
+
+def _drop_index_statement(dialect_name: str, index_name: str, table: str) -> str:
+    """The statement that drops one index, in the dialect's own spelling.
+
+    SQLite writes ``DROP INDEX name`` and rejects the ``ON`` clause;
+    MySQL writes ``DROP INDEX name ON table`` and rejects the statement
+    without it.  Sending the wrong one to a production database aborts
+    the boot, so the dialect decides which spelling is used.
+    """
+    if dialect_name == "mysql":
+        return f"DROP INDEX {index_name} ON {table}"
+    return f"DROP INDEX {index_name}"
+
+
 def apply_migrations(bind) -> None:
     from sqlalchemy import inspect, text
-    from sqlalchemy.exc import IntegrityError, OperationalError
+    from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
     applied = _applied_versions(bind)
+    inspector = inspect(bind)
+    # The tenant table itself.  An installation that predates it gets it
+    # created here -- with the ORM definition, so that the table and the
+    # model can never drift apart -- because every row of the migration
+    # points at a row of it.
+    from .models import Workspace
+
+    Workspace.__table__.create(bind=bind, checkfirst=True)
     inspector = inspect(bind)
     tables = set(inspector.get_table_names())
     with bind.begin() as connection:
@@ -282,11 +402,15 @@ def apply_migrations(bind) -> None:
             if index_name not in known:
                 continue
             try:
-                connection.execute(text(f"DROP INDEX {index_name}"))
-            except (IntegrityError, OperationalError):
+                connection.execute(text(
+                    _drop_index_statement(bind.dialect.name, index_name, table)
+                ))
+            except (IntegrityError, OperationalError, ProgrammingError):
                 pass
         if SCHEMA_VERSION not in applied:
             _phase2_data_migration(connection, tables)
+        if 5 not in applied:
+            _phase5_data_migration(connection, tables)
         connection.execute(
             text(
                 "CREATE TABLE IF NOT EXISTS mt_schema_version "

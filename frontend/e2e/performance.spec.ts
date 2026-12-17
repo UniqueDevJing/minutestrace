@@ -28,7 +28,8 @@ function buildSegments() {
 
 test('a 900-segment transcript keeps the DOM small', async ({ page }) => {
   await page.addInitScript(() => {
-    window.localStorage.setItem('mt_token', 'e2e-local-token')
+    /* The credential lives in an httpOnly cookie now, so the profile is
+       all the storage has to hold. */
     window.localStorage.setItem('mt_user', JSON.stringify({ display_name: 'E2E' }))
   })
 

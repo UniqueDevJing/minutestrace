@@ -5,7 +5,7 @@ import {
   Activity, Bot, Building2, ClipboardCheck, ClipboardList, FileAudio, FileText, HelpCircle, Home, Menu,
   MessagesSquare, Plus, Search, Settings2, SlidersHorizontal, Users, X,
 } from '@lucide/vue'
-import { session } from '../api'
+import { logout as logoutSession, session } from '../api'
 import ThemeSwitch from './ThemeSwitch.vue'
 import LocaleSwitch from './LocaleSwitch.vue'
 import CommandPalette from './CommandPalette.vue'
@@ -41,8 +41,10 @@ const currentSectionTitle = computed(
   )),
 )
 
-function logout() {
-  session.clear()
+async function logout() {
+  /* The logout has to reach the server: only there can the session be
+     revoked, so that the token stops working immediately. */
+  await logoutSession()
   router.push('/login')
 }
 

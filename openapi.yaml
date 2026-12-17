@@ -41,7 +41,11 @@ paths:
   /auth/login:
     post:
       security: []
-      summary: Exchange credentials for a bearer token
+      summary: Exchange credentials for a session (bearer token plus auth cookies)
+      description: >-
+        The browser uses the httpOnly cookies, so a credential never
+        reaches JavaScript. The body still carries the token for the
+        clients that need it - the MCP server and command line tools.
       requestBody:
         required: true
         content:
@@ -67,9 +71,45 @@ paths:
   /auth/logout:
     post:
       security: []
-      summary: Clear the current session on the client
+      summary: Revoke the whole session family and clear the auth cookies
+      description: >-
+        The access token of the request stops working immediately: it points
+        at a session row, and a revoked session refuses a token whose
+        signature is still valid.
       responses:
-        '200': { description: Session cleared }
+        '200': { description: Session revoked and cookies cleared }
+  /auth/refresh:
+    post:
+      security: []
+      summary: Exchange the refresh cookie for a new token pair
+      description: >-
+        The refresh token is single use. Presenting one that was already
+        exchanged revokes the whole login family, because the token was
+        copied.
+      responses:
+        '200':
+          description: New token pair; the auth cookies are rotated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/sessions:
+    get:
+      summary: List the sessions of the current user that are still usable
+      responses:
+        '200': { description: Active sessions of the caller }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/sessions/{session_id}:
+    delete:
+      summary: Revoke one session of the current user (one device)
+      parameters:
+        - in: path
+          name: session_id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Session revoked }
+        '404': { $ref: '#/components/responses/NotFound' }
   /dashboard:
     get:
       summary: Return meetings, pending reviews and action metrics
@@ -367,6 +407,13 @@ paths:
   /knowledge/search:
     get:
       summary: Search latest approved minutes of visible meetings with evidence citations
+      description: >-
+        The hits carry the evidence they rest on and the decisions a
+        later meeting replaced.  The response also reports which
+        channels answered the question, so that a ranking can be
+        explained: "auto" runs the vector channel only when the
+        embedding provider can provide semantics, and says so in the
+        report.
       parameters:
         - in: query
           name: q
@@ -375,8 +422,71 @@ paths:
         - in: query
           name: limit
           schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+        - in: query
+          name: strategy
+          description: >-
+            Which channels answer the question.  "auto" (the default)
+            follows the embedding provider, "lexical" uses the inverted
+            index and the reranker, "hybrid" fuses both channels, and
+            "bm25" uses the inverted index alone.
+          schema:
+            type: string
+            enum: ["", auto, bm25, lexical, hybrid]
+            default: ""
       responses:
         '200': { description: Ranked evidence-bound hits }
+  /knowledge/decisions/updates:
+    get:
+      summary: The decisions of the workspace that a later meeting replaced
+      description: >-
+        A hit of the search is marked when somebody happens to ask for it.
+        This list answers the other half of the question - what did we
+        change lately - so a reader learns about an outdated conclusion
+        without having to remember its old wording first.
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200': { description: Replaced decisions with the date and the wording of the update }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /audit:
+    get:
+      summary: The audit trail of the workspace (administrators only)
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: action
+          schema: { type: string }
+        - in: query
+          name: outcome
+          schema: { type: string, enum: [success, denied, failure] }
+      responses:
+        '200': { description: Page of audit entries }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events:
+    get:
+      summary: The domain event stream of the workspace (administrators only)
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: event_type
+          schema: { type: string }
+      responses:
+        '200': { description: Page of domain events }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /action-items/export:
     get:
       summary: Export visible action items with evidence quotes (CSV/Markdown/JSON)
@@ -415,6 +525,11 @@ paths:
       summary: List visible transcription jobs
       responses:
         '200': { description: Transcription jobs }
+  /meeting-center/dead-letters:
+    get:
+      summary: List dead-letter jobs in caller workspace
+      responses:
+        '200': { description: Dead-letter jobs }
   /assistant/runs:
     get:
       summary: List visible Agent review runs
@@ -539,6 +654,8 @@ components:
       required: [token, user]
       properties:
         token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: string, format: date-time }
         user: { $ref: '#/components/schemas/User' }
     User:
       type: object
@@ -572,7 +689,7 @@ components:
       properties:
         id: { type: integer }
         kind: { type: string }
-        status: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        status: { type: string, enum: [queued, running, succeeded, failed, cancelled, dead_letter] }
         progress: { type: integer, minimum: 0, maximum: 100 }
     TranscriptSegment:
       type: object

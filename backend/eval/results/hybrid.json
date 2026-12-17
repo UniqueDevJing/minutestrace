@@ -1,0 +1,5228 @@
+{
+  "cases": 54,
+  "baseline": {
+    "cases": 54,
+    "recall_at_k": {
+      "1": 0.0,
+      "5": 0.75,
+      "10": 1.0,
+      "20": 1.0
+    },
+    "mrr": 0.3333,
+    "ndcg_at_10": 0.5125,
+    "refusal_accuracy": 1.0,
+    "refusal_cases": 18,
+    "per_case": [
+      {
+        "id": "current-帝江监控",
+        "query": "帝江监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 1",
+            "field": "decisions",
+            "text": "帝江的监控方案改为双机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "decisions",
+            "text": "帝江的监控方案改为单机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-帝江监控",
+        "query": "帝江监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 1",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-帝江监控",
+        "query": "帝江监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-朱雀限流",
+        "query": "朱雀限流现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 1",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为双机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为单机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-朱雀限流",
+        "query": "朱雀限流评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 1",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-朱雀限流",
+        "query": "朱雀限流的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-梼杌权限",
+        "query": "梼杌权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 1",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为双机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为单机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-梼杌权限",
+        "query": "梼杌权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 1",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-梼杌权限",
+        "query": "梼杌权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-毕方部署",
+        "query": "毕方部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 1",
+            "field": "decisions",
+            "text": "毕方的部署方案改为双机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "decisions",
+            "text": "毕方的部署方案改为单机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-毕方部署",
+        "query": "毕方部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 1",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-毕方部署",
+        "query": "毕方部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-烛龙灰度",
+        "query": "烛龙灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 1",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为双机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为单机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-烛龙灰度",
+        "query": "烛龙灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 1",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-烛龙灰度",
+        "query": "烛龙灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-狻猊容量",
+        "query": "狻猊容量现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 1",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为双机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为单机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-狻猊容量",
+        "query": "狻猊容量评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 1",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-狻猊容量",
+        "query": "狻猊容量的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-玄武备份",
+        "query": "玄武备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 1",
+            "field": "decisions",
+            "text": "玄武的备份方案改为双机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "decisions",
+            "text": "玄武的备份方案改为单机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-玄武备份",
+        "query": "玄武备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 1",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-玄武备份",
+        "query": "玄武备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白泽监控",
+        "query": "白泽监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 1",
+            "field": "decisions",
+            "text": "白泽的监控方案改为双机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "decisions",
+            "text": "白泽的监控方案改为单机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白泽监控",
+        "query": "白泽监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 1",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白泽监控",
+        "query": "白泽监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白虎缓存",
+        "query": "白虎缓存现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 1",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为双机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为单机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白虎缓存",
+        "query": "白虎缓存评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 1",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白虎缓存",
+        "query": "白虎缓存的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-穷奇备份",
+        "query": "穷奇备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 1",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为双机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为单机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-穷奇备份",
+        "query": "穷奇备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 1",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-穷奇备份",
+        "query": "穷奇备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-紫荆迁移",
+        "query": "紫荆迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 1",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为双机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为单机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-紫荆迁移",
+        "query": "紫荆迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 1",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-紫荆迁移",
+        "query": "紫荆迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-蓝鲸部署",
+        "query": "蓝鲸部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 1",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为双机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为单机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-蓝鲸部署",
+        "query": "蓝鲸部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 1",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-蓝鲸部署",
+        "query": "蓝鲸部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-貔貅压测",
+        "query": "貔貅压测现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 1",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为双机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为单机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-貔貅压测",
+        "query": "貔貅压测评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 1",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-貔貅压测",
+        "query": "貔貅压测的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-陆吾迁移",
+        "query": "陆吾迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 1",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为双机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为单机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-陆吾迁移",
+        "query": "陆吾迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 1",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-陆吾迁移",
+        "query": "陆吾迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-青鸾权限",
+        "query": "青鸾权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 1",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为双机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为单机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-青鸾权限",
+        "query": "青鸾权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 1",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-青鸾权限",
+        "query": "青鸾权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-饕餮日志",
+        "query": "饕餮日志现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 1",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为双机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为单机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-饕餮日志",
+        "query": "饕餮日志评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 1",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-饕餮日志",
+        "query": "饕餮日志的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-鲲鹏索引",
+        "query": "鲲鹏索引现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 1",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为双机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为单机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-鲲鹏索引",
+        "query": "鲲鹏索引评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 1",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-鲲鹏索引",
+        "query": "鲲鹏索引的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-麒麟灰度",
+        "query": "麒麟灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 1",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为双机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为单机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-麒麟灰度",
+        "query": "麒麟灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 1",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-麒麟灰度",
+        "query": "麒麟灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      }
+    ],
+    "leakage": {
+      "leaked": 0,
+      "samples": []
+    }
+  },
+  "rerank": {
+    "cases": 54,
+    "recall_at_k": {
+      "1": 0.75,
+      "5": 1.0,
+      "10": 1.0,
+      "20": 1.0
+    },
+    "mrr": 1.0,
+    "ndcg_at_10": 0.9732,
+    "refusal_accuracy": 1.0,
+    "refusal_cases": 18,
+    "per_case": [
+      {
+        "id": "current-帝江监控",
+        "query": "帝江监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "risks",
+            "text": "帝江监控切换期间可能影响帝江的既有请求。"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "risks",
+            "text": "帝江监控切换期间可能影响帝江的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-帝江监控",
+        "query": "帝江监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-帝江监控",
+        "query": "帝江监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-朱雀限流",
+        "query": "朱雀限流现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "risks",
+            "text": "朱雀限流切换期间可能影响朱雀的既有请求。"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "risks",
+            "text": "朱雀限流切换期间可能影响朱雀的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-朱雀限流",
+        "query": "朱雀限流评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-朱雀限流",
+        "query": "朱雀限流的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-梼杌权限",
+        "query": "梼杌权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "risks",
+            "text": "梼杌权限切换期间可能影响梼杌的既有请求。"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "risks",
+            "text": "梼杌权限切换期间可能影响梼杌的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-梼杌权限",
+        "query": "梼杌权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-梼杌权限",
+        "query": "梼杌权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-毕方部署",
+        "query": "毕方部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "risks",
+            "text": "毕方部署切换期间可能影响毕方的既有请求。"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "risks",
+            "text": "毕方部署切换期间可能影响毕方的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-毕方部署",
+        "query": "毕方部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-毕方部署",
+        "query": "毕方部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-烛龙灰度",
+        "query": "烛龙灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "risks",
+            "text": "烛龙灰度切换期间可能影响烛龙的既有请求。"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "risks",
+            "text": "烛龙灰度切换期间可能影响烛龙的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-烛龙灰度",
+        "query": "烛龙灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-烛龙灰度",
+        "query": "烛龙灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-狻猊容量",
+        "query": "狻猊容量现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "risks",
+            "text": "狻猊容量切换期间可能影响狻猊的既有请求。"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "risks",
+            "text": "狻猊容量切换期间可能影响狻猊的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-狻猊容量",
+        "query": "狻猊容量评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-狻猊容量",
+        "query": "狻猊容量的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-玄武备份",
+        "query": "玄武备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "risks",
+            "text": "玄武备份切换期间可能影响玄武的既有请求。"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "risks",
+            "text": "玄武备份切换期间可能影响玄武的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-玄武备份",
+        "query": "玄武备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-玄武备份",
+        "query": "玄武备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白泽监控",
+        "query": "白泽监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "risks",
+            "text": "白泽监控切换期间可能影响白泽的既有请求。"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "risks",
+            "text": "白泽监控切换期间可能影响白泽的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白泽监控",
+        "query": "白泽监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白泽监控",
+        "query": "白泽监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白虎缓存",
+        "query": "白虎缓存现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "risks",
+            "text": "白虎缓存切换期间可能影响白虎的既有请求。"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "risks",
+            "text": "白虎缓存切换期间可能影响白虎的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白虎缓存",
+        "query": "白虎缓存评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白虎缓存",
+        "query": "白虎缓存的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-穷奇备份",
+        "query": "穷奇备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "risks",
+            "text": "穷奇备份切换期间可能影响穷奇的既有请求。"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "risks",
+            "text": "穷奇备份切换期间可能影响穷奇的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-穷奇备份",
+        "query": "穷奇备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-穷奇备份",
+        "query": "穷奇备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-紫荆迁移",
+        "query": "紫荆迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "risks",
+            "text": "紫荆迁移切换期间可能影响紫荆的既有请求。"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "risks",
+            "text": "紫荆迁移切换期间可能影响紫荆的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-紫荆迁移",
+        "query": "紫荆迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-紫荆迁移",
+        "query": "紫荆迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-蓝鲸部署",
+        "query": "蓝鲸部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "risks",
+            "text": "蓝鲸部署切换期间可能影响蓝鲸的既有请求。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "risks",
+            "text": "蓝鲸部署切换期间可能影响蓝鲸的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-蓝鲸部署",
+        "query": "蓝鲸部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-蓝鲸部署",
+        "query": "蓝鲸部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-貔貅压测",
+        "query": "貔貅压测现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "risks",
+            "text": "貔貅压测切换期间可能影响貔貅的既有请求。"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "risks",
+            "text": "貔貅压测切换期间可能影响貔貅的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-貔貅压测",
+        "query": "貔貅压测评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-貔貅压测",
+        "query": "貔貅压测的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-陆吾迁移",
+        "query": "陆吾迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "risks",
+            "text": "陆吾迁移切换期间可能影响陆吾的既有请求。"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "risks",
+            "text": "陆吾迁移切换期间可能影响陆吾的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-陆吾迁移",
+        "query": "陆吾迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-陆吾迁移",
+        "query": "陆吾迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-青鸾权限",
+        "query": "青鸾权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "risks",
+            "text": "青鸾权限切换期间可能影响青鸾的既有请求。"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "risks",
+            "text": "青鸾权限切换期间可能影响青鸾的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-青鸾权限",
+        "query": "青鸾权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-青鸾权限",
+        "query": "青鸾权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-饕餮日志",
+        "query": "饕餮日志现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "risks",
+            "text": "饕餮日志切换期间可能影响饕餮的既有请求。"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "risks",
+            "text": "饕餮日志切换期间可能影响饕餮的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-饕餮日志",
+        "query": "饕餮日志评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-饕餮日志",
+        "query": "饕餮日志的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-鲲鹏索引",
+        "query": "鲲鹏索引现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "risks",
+            "text": "鲲鹏索引切换期间可能影响鲲鹏的既有请求。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "risks",
+            "text": "鲲鹏索引切换期间可能影响鲲鹏的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-鲲鹏索引",
+        "query": "鲲鹏索引评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-鲲鹏索引",
+        "query": "鲲鹏索引的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-麒麟灰度",
+        "query": "麒麟灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "risks",
+            "text": "麒麟灰度切换期间可能影响麒麟的既有请求。"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "risks",
+            "text": "麒麟灰度切换期间可能影响麒麟的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-麒麟灰度",
+        "query": "麒麟灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-麒麟灰度",
+        "query": "麒麟灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      }
+    ],
+    "leakage": {
+      "leaked": 0,
+      "samples": []
+    }
+  },
+  "hybrid": {
+    "cases": 54,
+    "recall_at_k": {
+      "1": 0.75,
+      "5": 1.0,
+      "10": 1.0,
+      "20": 1.0
+    },
+    "mrr": 1.0,
+    "ndcg_at_10": 0.9732,
+    "refusal_accuracy": 1.0,
+    "refusal_cases": 18,
+    "per_case": [
+      {
+        "id": "current-帝江监控",
+        "query": "帝江监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "risks",
+            "text": "帝江监控切换期间可能影响帝江的既有请求。"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "risks",
+            "text": "帝江监控切换期间可能影响帝江的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-帝江监控",
+        "query": "帝江监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-帝江监控",
+        "query": "帝江监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-朱雀限流",
+        "query": "朱雀限流现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "risks",
+            "text": "朱雀限流切换期间可能影响朱雀的既有请求。"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "risks",
+            "text": "朱雀限流切换期间可能影响朱雀的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-朱雀限流",
+        "query": "朱雀限流评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-朱雀限流",
+        "query": "朱雀限流的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-梼杌权限",
+        "query": "梼杌权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "risks",
+            "text": "梼杌权限切换期间可能影响梼杌的既有请求。"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "risks",
+            "text": "梼杌权限切换期间可能影响梼杌的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-梼杌权限",
+        "query": "梼杌权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-梼杌权限",
+        "query": "梼杌权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-毕方部署",
+        "query": "毕方部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "risks",
+            "text": "毕方部署切换期间可能影响毕方的既有请求。"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "risks",
+            "text": "毕方部署切换期间可能影响毕方的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-毕方部署",
+        "query": "毕方部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-毕方部署",
+        "query": "毕方部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-烛龙灰度",
+        "query": "烛龙灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "risks",
+            "text": "烛龙灰度切换期间可能影响烛龙的既有请求。"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "risks",
+            "text": "烛龙灰度切换期间可能影响烛龙的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-烛龙灰度",
+        "query": "烛龙灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-烛龙灰度",
+        "query": "烛龙灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-狻猊容量",
+        "query": "狻猊容量现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "risks",
+            "text": "狻猊容量切换期间可能影响狻猊的既有请求。"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "risks",
+            "text": "狻猊容量切换期间可能影响狻猊的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-狻猊容量",
+        "query": "狻猊容量评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-狻猊容量",
+        "query": "狻猊容量的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-玄武备份",
+        "query": "玄武备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "risks",
+            "text": "玄武备份切换期间可能影响玄武的既有请求。"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "risks",
+            "text": "玄武备份切换期间可能影响玄武的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-玄武备份",
+        "query": "玄武备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-玄武备份",
+        "query": "玄武备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白泽监控",
+        "query": "白泽监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "risks",
+            "text": "白泽监控切换期间可能影响白泽的既有请求。"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "risks",
+            "text": "白泽监控切换期间可能影响白泽的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白泽监控",
+        "query": "白泽监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白泽监控",
+        "query": "白泽监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白虎缓存",
+        "query": "白虎缓存现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "risks",
+            "text": "白虎缓存切换期间可能影响白虎的既有请求。"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "risks",
+            "text": "白虎缓存切换期间可能影响白虎的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白虎缓存",
+        "query": "白虎缓存评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白虎缓存",
+        "query": "白虎缓存的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-穷奇备份",
+        "query": "穷奇备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "risks",
+            "text": "穷奇备份切换期间可能影响穷奇的既有请求。"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "risks",
+            "text": "穷奇备份切换期间可能影响穷奇的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-穷奇备份",
+        "query": "穷奇备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-穷奇备份",
+        "query": "穷奇备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-紫荆迁移",
+        "query": "紫荆迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "risks",
+            "text": "紫荆迁移切换期间可能影响紫荆的既有请求。"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "risks",
+            "text": "紫荆迁移切换期间可能影响紫荆的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-紫荆迁移",
+        "query": "紫荆迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-紫荆迁移",
+        "query": "紫荆迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-蓝鲸部署",
+        "query": "蓝鲸部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "risks",
+            "text": "蓝鲸部署切换期间可能影响蓝鲸的既有请求。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "risks",
+            "text": "蓝鲸部署切换期间可能影响蓝鲸的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-蓝鲸部署",
+        "query": "蓝鲸部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-蓝鲸部署",
+        "query": "蓝鲸部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-貔貅压测",
+        "query": "貔貅压测现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "risks",
+            "text": "貔貅压测切换期间可能影响貔貅的既有请求。"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "risks",
+            "text": "貔貅压测切换期间可能影响貔貅的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-貔貅压测",
+        "query": "貔貅压测评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-貔貅压测",
+        "query": "貔貅压测的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-陆吾迁移",
+        "query": "陆吾迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "risks",
+            "text": "陆吾迁移切换期间可能影响陆吾的既有请求。"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "risks",
+            "text": "陆吾迁移切换期间可能影响陆吾的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-陆吾迁移",
+        "query": "陆吾迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-陆吾迁移",
+        "query": "陆吾迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-青鸾权限",
+        "query": "青鸾权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "risks",
+            "text": "青鸾权限切换期间可能影响青鸾的既有请求。"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "risks",
+            "text": "青鸾权限切换期间可能影响青鸾的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-青鸾权限",
+        "query": "青鸾权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-青鸾权限",
+        "query": "青鸾权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-饕餮日志",
+        "query": "饕餮日志现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "risks",
+            "text": "饕餮日志切换期间可能影响饕餮的既有请求。"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "risks",
+            "text": "饕餮日志切换期间可能影响饕餮的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-饕餮日志",
+        "query": "饕餮日志评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-饕餮日志",
+        "query": "饕餮日志的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-鲲鹏索引",
+        "query": "鲲鹏索引现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "risks",
+            "text": "鲲鹏索引切换期间可能影响鲲鹏的既有请求。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "risks",
+            "text": "鲲鹏索引切换期间可能影响鲲鹏的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-鲲鹏索引",
+        "query": "鲲鹏索引评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-鲲鹏索引",
+        "query": "鲲鹏索引的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-麒麟灰度",
+        "query": "麒麟灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "risks",
+            "text": "麒麟灰度切换期间可能影响麒麟的既有请求。"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为单机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-麒麟灰度",
+        "query": "麒麟灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-麒麟灰度",
+        "query": "麒麟灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      }
+    ],
+    "leakage": {
+      "leaked": 0,
+      "samples": []
+    }
+  },
+  "default": {
+    "cases": 54,
+    "recall_at_k": {
+      "1": 0.75,
+      "5": 1.0,
+      "10": 1.0,
+      "20": 1.0
+    },
+    "mrr": 1.0,
+    "ndcg_at_10": 0.9732,
+    "refusal_accuracy": 1.0,
+    "refusal_cases": 18,
+    "per_case": [
+      {
+        "id": "current-帝江监控",
+        "query": "帝江监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "risks",
+            "text": "帝江监控切换期间可能影响帝江的既有请求。"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "risks",
+            "text": "帝江监控切换期间可能影响帝江的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-帝江监控",
+        "query": "帝江监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-帝江监控",
+        "query": "帝江监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-朱雀限流",
+        "query": "朱雀限流现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "risks",
+            "text": "朱雀限流切换期间可能影响朱雀的既有请求。"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "risks",
+            "text": "朱雀限流切换期间可能影响朱雀的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-朱雀限流",
+        "query": "朱雀限流评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-朱雀限流",
+        "query": "朱雀限流的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-梼杌权限",
+        "query": "梼杌权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "risks",
+            "text": "梼杌权限切换期间可能影响梼杌的既有请求。"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "risks",
+            "text": "梼杌权限切换期间可能影响梼杌的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-梼杌权限",
+        "query": "梼杌权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-梼杌权限",
+        "query": "梼杌权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-毕方部署",
+        "query": "毕方部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "risks",
+            "text": "毕方部署切换期间可能影响毕方的既有请求。"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "risks",
+            "text": "毕方部署切换期间可能影响毕方的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-毕方部署",
+        "query": "毕方部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-毕方部署",
+        "query": "毕方部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-烛龙灰度",
+        "query": "烛龙灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "risks",
+            "text": "烛龙灰度切换期间可能影响烛龙的既有请求。"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "risks",
+            "text": "烛龙灰度切换期间可能影响烛龙的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-烛龙灰度",
+        "query": "烛龙灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-烛龙灰度",
+        "query": "烛龙灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-狻猊容量",
+        "query": "狻猊容量现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "risks",
+            "text": "狻猊容量切换期间可能影响狻猊的既有请求。"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "risks",
+            "text": "狻猊容量切换期间可能影响狻猊的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-狻猊容量",
+        "query": "狻猊容量评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-狻猊容量",
+        "query": "狻猊容量的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-玄武备份",
+        "query": "玄武备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "risks",
+            "text": "玄武备份切换期间可能影响玄武的既有请求。"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "risks",
+            "text": "玄武备份切换期间可能影响玄武的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-玄武备份",
+        "query": "玄武备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-玄武备份",
+        "query": "玄武备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白泽监控",
+        "query": "白泽监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "risks",
+            "text": "白泽监控切换期间可能影响白泽的既有请求。"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "risks",
+            "text": "白泽监控切换期间可能影响白泽的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白泽监控",
+        "query": "白泽监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白泽监控",
+        "query": "白泽监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白虎缓存",
+        "query": "白虎缓存现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "risks",
+            "text": "白虎缓存切换期间可能影响白虎的既有请求。"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "risks",
+            "text": "白虎缓存切换期间可能影响白虎的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白虎缓存",
+        "query": "白虎缓存评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白虎缓存",
+        "query": "白虎缓存的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-穷奇备份",
+        "query": "穷奇备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "risks",
+            "text": "穷奇备份切换期间可能影响穷奇的既有请求。"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "risks",
+            "text": "穷奇备份切换期间可能影响穷奇的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-穷奇备份",
+        "query": "穷奇备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-穷奇备份",
+        "query": "穷奇备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-紫荆迁移",
+        "query": "紫荆迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "risks",
+            "text": "紫荆迁移切换期间可能影响紫荆的既有请求。"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "risks",
+            "text": "紫荆迁移切换期间可能影响紫荆的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-紫荆迁移",
+        "query": "紫荆迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-紫荆迁移",
+        "query": "紫荆迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-蓝鲸部署",
+        "query": "蓝鲸部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "risks",
+            "text": "蓝鲸部署切换期间可能影响蓝鲸的既有请求。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "risks",
+            "text": "蓝鲸部署切换期间可能影响蓝鲸的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-蓝鲸部署",
+        "query": "蓝鲸部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-蓝鲸部署",
+        "query": "蓝鲸部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-貔貅压测",
+        "query": "貔貅压测现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "risks",
+            "text": "貔貅压测切换期间可能影响貔貅的既有请求。"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "risks",
+            "text": "貔貅压测切换期间可能影响貔貅的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-貔貅压测",
+        "query": "貔貅压测评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-貔貅压测",
+        "query": "貔貅压测的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-陆吾迁移",
+        "query": "陆吾迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "risks",
+            "text": "陆吾迁移切换期间可能影响陆吾的既有请求。"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "risks",
+            "text": "陆吾迁移切换期间可能影响陆吾的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-陆吾迁移",
+        "query": "陆吾迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-陆吾迁移",
+        "query": "陆吾迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-青鸾权限",
+        "query": "青鸾权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "risks",
+            "text": "青鸾权限切换期间可能影响青鸾的既有请求。"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "risks",
+            "text": "青鸾权限切换期间可能影响青鸾的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-青鸾权限",
+        "query": "青鸾权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-青鸾权限",
+        "query": "青鸾权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-饕餮日志",
+        "query": "饕餮日志现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "risks",
+            "text": "饕餮日志切换期间可能影响饕餮的既有请求。"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "risks",
+            "text": "饕餮日志切换期间可能影响饕餮的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-饕餮日志",
+        "query": "饕餮日志评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-饕餮日志",
+        "query": "饕餮日志的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-鲲鹏索引",
+        "query": "鲲鹏索引现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "risks",
+            "text": "鲲鹏索引切换期间可能影响鲲鹏的既有请求。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "risks",
+            "text": "鲲鹏索引切换期间可能影响鲲鹏的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-鲲鹏索引",
+        "query": "鲲鹏索引评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-鲲鹏索引",
+        "query": "鲲鹏索引的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-麒麟灰度",
+        "query": "麒麟灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "risks",
+            "text": "麒麟灰度切换期间可能影响麒麟的既有请求。"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "risks",
+            "text": "麒麟灰度切换期间可能影响麒麟的既有请求。"
+          }
+        ]
+      },
+      {
+        "id": "wide-麒麟灰度",
+        "query": "麒麟灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 1,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-麒麟灰度",
+        "query": "麒麟灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      }
+    ],
+    "leakage": {
+      "leaked": 0,
+      "samples": []
+    }
+  },
+  "vector_only": {
+    "cases": 54,
+    "recall_at_k": {
+      "1": 0.0,
+      "5": 0.8889,
+      "10": 1.0,
+      "20": 1.0
+    },
+    "mrr": 0.2968,
+    "ndcg_at_10": 0.4982,
+    "refusal_accuracy": 1.0,
+    "refusal_cases": 18,
+    "per_case": [
+      {
+        "id": "current-帝江监控",
+        "query": "帝江监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 1",
+            "field": "decisions",
+            "text": "帝江的监控方案改为双机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "decisions",
+            "text": "帝江的监控方案改为单机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 3",
+            "field": "decisions",
+            "text": "帝江的监控方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-帝江监控",
+        "query": "帝江监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "帝江监控评审 1",
+            "field": "decisions",
+            "text": "帝江的监控方案改为双机房方案。"
+          },
+          {
+            "meeting": "帝江监控评审 1",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "帝江监控评审 2",
+            "field": "action_items",
+            "text": "完成帝江监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-帝江监控",
+        "query": "帝江监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-朱雀限流",
+        "query": "朱雀限流现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 1",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为双机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为单机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 3",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-朱雀限流",
+        "query": "朱雀限流评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "朱雀限流评审 1",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "朱雀限流评审 1",
+            "field": "decisions",
+            "text": "朱雀的限流方案改为双机房方案。"
+          },
+          {
+            "meeting": "朱雀限流评审 2",
+            "field": "action_items",
+            "text": "完成朱雀限流的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-朱雀限流",
+        "query": "朱雀限流的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-梼杌权限",
+        "query": "梼杌权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 1",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为双机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为单机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 3",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-梼杌权限",
+        "query": "梼杌权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 5,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "梼杌权限评审 1",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "梼杌权限评审 1",
+            "field": "decisions",
+            "text": "梼杌的权限方案改为双机房方案。"
+          },
+          {
+            "meeting": "梼杌权限评审 2",
+            "field": "action_items",
+            "text": "完成梼杌权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-梼杌权限",
+        "query": "梼杌权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-毕方部署",
+        "query": "毕方部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 1",
+            "field": "decisions",
+            "text": "毕方的部署方案改为双机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "decisions",
+            "text": "毕方的部署方案改为单机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 3",
+            "field": "decisions",
+            "text": "毕方的部署方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-毕方部署",
+        "query": "毕方部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "毕方部署评审 1",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "毕方部署评审 1",
+            "field": "decisions",
+            "text": "毕方的部署方案改为双机房方案。"
+          },
+          {
+            "meeting": "毕方部署评审 2",
+            "field": "action_items",
+            "text": "完成毕方部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-毕方部署",
+        "query": "毕方部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-烛龙灰度",
+        "query": "烛龙灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 1",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为双机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为单机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 3",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-烛龙灰度",
+        "query": "烛龙灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 5,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "烛龙灰度评审 1",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "烛龙灰度评审 1",
+            "field": "decisions",
+            "text": "烛龙的灰度方案改为双机房方案。"
+          },
+          {
+            "meeting": "烛龙灰度评审 2",
+            "field": "action_items",
+            "text": "完成烛龙灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-烛龙灰度",
+        "query": "烛龙灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-狻猊容量",
+        "query": "狻猊容量现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 1",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为双机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为单机房方案。"
+          },
+          {
+            "meeting": "狻猊容量评审 3",
+            "field": "decisions",
+            "text": "狻猊的容量方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-狻猊容量",
+        "query": "狻猊容量评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "狻猊容量评审 1",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 2",
+            "field": "action_items",
+            "text": "完成狻猊容量的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "狻猊容量评审 1",
+            "field": "topics",
+            "text": "现状与下一步：狻猊容量的现状与下一步。"
+          }
+        ]
+      },
+      {
+        "id": "refuse-狻猊容量",
+        "query": "狻猊容量的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-玄武备份",
+        "query": "玄武备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 1",
+            "field": "decisions",
+            "text": "玄武的备份方案改为双机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "decisions",
+            "text": "玄武的备份方案改为单机房方案。"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "decisions",
+            "text": "玄武的备份方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-玄武备份",
+        "query": "玄武备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "玄武备份评审 1",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "玄武备份评审 2",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "玄武备份评审 3",
+            "field": "action_items",
+            "text": "完成玄武备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-玄武备份",
+        "query": "玄武备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白泽监控",
+        "query": "白泽监控现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 1",
+            "field": "decisions",
+            "text": "白泽的监控方案改为双机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "decisions",
+            "text": "白泽的监控方案改为单机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 3",
+            "field": "decisions",
+            "text": "白泽的监控方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白泽监控",
+        "query": "白泽监控评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白泽监控评审 1",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白泽监控评审 1",
+            "field": "decisions",
+            "text": "白泽的监控方案改为双机房方案。"
+          },
+          {
+            "meeting": "白泽监控评审 2",
+            "field": "action_items",
+            "text": "完成白泽监控的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白泽监控",
+        "query": "白泽监控的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-白虎缓存",
+        "query": "白虎缓存现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 2,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 1",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为双机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为混合机房方案。"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "decisions",
+            "text": "白虎的缓存方案改为单机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-白虎缓存",
+        "query": "白虎缓存评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "白虎缓存评审 1",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 2",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "白虎缓存评审 3",
+            "field": "action_items",
+            "text": "完成白虎缓存的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-白虎缓存",
+        "query": "白虎缓存的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-穷奇备份",
+        "query": "穷奇备份现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 1",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为双机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为单机房方案。"
+          },
+          {
+            "meeting": "穷奇备份评审 3",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-穷奇备份",
+        "query": "穷奇备份评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "穷奇备份评审 1",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "穷奇备份评审 2",
+            "field": "action_items",
+            "text": "完成穷奇备份的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "穷奇备份评审 1",
+            "field": "decisions",
+            "text": "穷奇的备份方案改为双机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "refuse-穷奇备份",
+        "query": "穷奇备份的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-紫荆迁移",
+        "query": "紫荆迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 1",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为双机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为单机房方案。"
+          },
+          {
+            "meeting": "紫荆迁移评审 3",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-紫荆迁移",
+        "query": "紫荆迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "紫荆迁移评审 1",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "紫荆迁移评审 2",
+            "field": "action_items",
+            "text": "完成紫荆迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "紫荆迁移评审 1",
+            "field": "decisions",
+            "text": "紫荆的迁移方案改为双机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "refuse-紫荆迁移",
+        "query": "紫荆迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-蓝鲸部署",
+        "query": "蓝鲸部署现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 1",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为双机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为单机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 3",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-蓝鲸部署",
+        "query": "蓝鲸部署评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "蓝鲸部署评审 1",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "蓝鲸部署评审 1",
+            "field": "decisions",
+            "text": "蓝鲸的部署方案改为双机房方案。"
+          },
+          {
+            "meeting": "蓝鲸部署评审 2",
+            "field": "action_items",
+            "text": "完成蓝鲸部署的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-蓝鲸部署",
+        "query": "蓝鲸部署的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-貔貅压测",
+        "query": "貔貅压测现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 1",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为双机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为单机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 3",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-貔貅压测",
+        "query": "貔貅压测评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "貔貅压测评审 1",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "貔貅压测评审 1",
+            "field": "decisions",
+            "text": "貔貅的压测方案改为双机房方案。"
+          },
+          {
+            "meeting": "貔貅压测评审 2",
+            "field": "action_items",
+            "text": "完成貔貅压测的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-貔貅压测",
+        "query": "貔貅压测的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-陆吾迁移",
+        "query": "陆吾迁移现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 1",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为双机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为单机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 3",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-陆吾迁移",
+        "query": "陆吾迁移评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 5,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "陆吾迁移评审 1",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "陆吾迁移评审 1",
+            "field": "decisions",
+            "text": "陆吾的迁移方案改为双机房方案。"
+          },
+          {
+            "meeting": "陆吾迁移评审 2",
+            "field": "action_items",
+            "text": "完成陆吾迁移的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-陆吾迁移",
+        "query": "陆吾迁移的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-青鸾权限",
+        "query": "青鸾权限现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 1",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为双机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为单机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 3",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-青鸾权限",
+        "query": "青鸾权限评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "青鸾权限评审 1",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "青鸾权限评审 1",
+            "field": "decisions",
+            "text": "青鸾的权限方案改为双机房方案。"
+          },
+          {
+            "meeting": "青鸾权限评审 2",
+            "field": "action_items",
+            "text": "完成青鸾权限的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-青鸾权限",
+        "query": "青鸾权限的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-饕餮日志",
+        "query": "饕餮日志现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 1",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为双机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为单机房方案。"
+          },
+          {
+            "meeting": "饕餮日志评审 3",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-饕餮日志",
+        "query": "饕餮日志评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "饕餮日志评审 1",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 2",
+            "field": "action_items",
+            "text": "完成饕餮日志的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "饕餮日志评审 1",
+            "field": "decisions",
+            "text": "饕餮的日志方案改为双机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "refuse-饕餮日志",
+        "query": "饕餮日志的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-鲲鹏索引",
+        "query": "鲲鹏索引现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 1",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为双机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为单机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 3",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-鲲鹏索引",
+        "query": "鲲鹏索引评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "鲲鹏索引评审 1",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "鲲鹏索引评审 1",
+            "field": "decisions",
+            "text": "鲲鹏的索引方案改为双机房方案。"
+          },
+          {
+            "meeting": "鲲鹏索引评审 2",
+            "field": "action_items",
+            "text": "完成鲲鹏索引的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-鲲鹏索引",
+        "query": "鲲鹏索引的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      },
+      {
+        "id": "current-麒麟灰度",
+        "query": "麒麟灰度现在用的是哪套方案？",
+        "expected": 1,
+        "found": 1,
+        "first_relevant_rank": 3,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 1",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为双机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为单机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 3",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为混合机房方案。"
+          }
+        ]
+      },
+      {
+        "id": "wide-麒麟灰度",
+        "query": "麒麟灰度评审 3这次评审的结论、待办、负责人和截止时间分别是什么？",
+        "expected": 2,
+        "found": 2,
+        "first_relevant_rank": 4,
+        "ok": true,
+        "top_hits": [
+          {
+            "meeting": "麒麟灰度评审 1",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          },
+          {
+            "meeting": "麒麟灰度评审 1",
+            "field": "decisions",
+            "text": "麒麟的灰度方案改为双机房方案。"
+          },
+          {
+            "meeting": "麒麟灰度评审 2",
+            "field": "action_items",
+            "text": "完成麒麟灰度的切换演练并回滚预案。（负责人：周岚；截止：周五前）"
+          }
+        ]
+      },
+      {
+        "id": "refuse-麒麟灰度",
+        "query": "麒麟灰度的财务预算和报销流程是怎么规定的？",
+        "expected": "refusal",
+        "ok": true,
+        "hits": 0
+      }
+    ],
+    "leakage": {
+      "leaked": 0,
+      "samples": []
+    }
+  }
+}

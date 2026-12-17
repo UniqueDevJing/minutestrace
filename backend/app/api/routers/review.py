@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from ...agent_graph import rule_issues
 from ...ai import QwenClient
 from ...application.serializers import run_dict
+from ...application.events import record_audit, record_event
 from ...database import SessionLocal, get_db
 from ...domain.policies.model_diff import compare_minutes
 from ...due_dates import resolve_due_date
@@ -291,7 +292,12 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
         # same next version under concurrent approval.
         db.execute(select(Meeting.id).where(Meeting.id == run.meeting_id).with_for_update()).scalar_one()
         next_version = (db.scalar(select(func.max(MinutesVersion.version)).where(MinutesVersion.meeting_id == run.meeting_id)) or 0) + 1
+        # The deadline and the owner are derived once, here, so that the
+        # action-item table can answer "逾期" / "我负责的" in SQL.
+        meeting = db.get(Meeting, run.meeting_id)
+        workspace_id = int(meeting.workspace_id or 1) if meeting is not None else 1
         approved = MinutesVersion(
+            workspace_id=workspace_id,
             meeting_id=run.meeting_id,
             version=next_version,
             status="approved",
@@ -301,9 +307,6 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
         )
         db.add(approved)
         db.flush()
-        # The deadline and the owner are derived once, here, so that the
-        # action-item table can answer "逾期" / "我负责的" in SQL.
-        meeting = db.get(Meeting, run.meeting_id)
         anchor = meeting.starts_at.date() if meeting is not None else date.today()
         owner_map = owner_user_map(db)
         for item in content.get("action_items") or []:
@@ -314,6 +317,7 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
             if due == PENDING_LABEL:
                 due = ""
             db.add(ActionItem(
+                workspace_id=workspace_id,
                 meeting_id=run.meeting_id,
                 minutes_version_id=approved.id,
                 title=str(item.get("text") or "未命名行动项")[:240],
@@ -324,6 +328,32 @@ def decide_review(run_id: int, action: str, payload: RunDecision, db: Session = 
                 needs_confirmation=bool(item.get("needs_confirmation")) or not owner or not due,
                 evidence_json=json_dumps(item.get("evidence_segment_ids") or []),
             ))
+        # The approval is the moment a claim becomes citable, so it is
+        # the moment the audit trail has to have an entry: who approved
+        # which version of which meeting.
+        record_event(
+            db,
+            "minutes.approved",
+            aggregate_type="meeting",
+            aggregate_id=run.meeting_id,
+            actor=user,
+            workspace_id=workspace_id,
+            payload={
+                "minutes_version_id": approved.id,
+                "version": next_version,
+                "run_id": run.id,
+                "action_items": len(content.get("action_items") or []),
+            },
+        )
+        record_audit(
+            db,
+            "minutes.approve",
+            target_type="minutes_version",
+            target_id=approved.id,
+            actor=user,
+            workspace_id=workspace_id,
+            detail={"meeting_id": run.meeting_id, "version": next_version},
+        )
     else:
         raise HTTPException(status_code=404, detail="未知操作")
     db.commit()

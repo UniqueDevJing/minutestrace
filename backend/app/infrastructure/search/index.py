@@ -23,7 +23,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from ...models import (
@@ -34,13 +34,16 @@ from ...models import (
     MinutesVersion,
     SearchChunk,
     SearchPosting,
+    SearchVector,
     TranscriptSegment,
     User,
 )
 from ...observability.metrics import CORPUS_CHUNKS, CORPUS_POSTINGS, CORPUS_VERSION
 from ...owners import owner_user_map
+from ...workspaces import workspace_of
 from .corpus import FIELD_LABELS, display_text, rebuild_meeting_corpus
-from .tokenizer import tokenize
+from .lineage import supersede_map
+from ..tokenizer import tokenize
 
 #: BM25 parameters -- unchanged from the pre-index implementation.
 K1 = 1.5
@@ -48,13 +51,25 @@ B = 0.75
 
 
 def _scope(user: User):
-    """The ownership filter that keeps foreign meetings unreachable."""
-    return None if user.role == "admin" else Meeting.owner_id == user.id
+    """The visibility filter that keeps foreign meetings unreachable.
+
+    Two clauses, always both: the **tenant** boundary (``workspace_id``)
+    and, for everybody but an administrator, the **ownership** boundary.
+    An administrator is an administrator inside their own workspace, so
+    the tenant clause is present for them too.
+    """
+    tenant = Meeting.workspace_id == workspace_of(user)
+    if user.role == "admin":
+        return tenant
+    return and_(tenant, Meeting.owner_id == user.id)
 
 
-def _owner_scope(user: User, column):
-    """The same filter for tables that carry the owner themselves."""
-    return None if user.role == "admin" else column == user.id
+def _owner_scope(user: User, column, workspace_column):
+    """The same filter for tables that carry the owner and the tenant."""
+    tenant = workspace_column == workspace_of(user)
+    if user.role == "admin":
+        return tenant
+    return and_(tenant, column == user.id)
 
 
 def latest_approved_map(db: Session, user: User) -> dict[int, int]:
@@ -87,11 +102,43 @@ def stale_meetings(db: Session, user: User) -> list[int]:
             select(CorpusVersion.meeting_id, CorpusVersion.minutes_version_id)
         ).all()
     }
-    return [
+    stale = [
         meeting_id
         for meeting_id, version_id in sorted(latest.items())
         if built.get(meeting_id) != version_id
     ]
+    # A meeting whose corpus exists but whose vectors do not is stale as
+    # well: the second retrieval channel has to catch up with the first
+    # one, otherwise the fusion would silently run on half a corpus.
+    without_vectors = _meetings_without_vectors(db, set(latest))
+    return sorted(set(stale) | (without_vectors & set(latest)))
+
+
+def _meetings_without_vectors(db: Session, meeting_ids: set[int]) -> set[int]:
+    """The meetings that have chunks but no vector for every one of them."""
+    if not meeting_ids:
+        return set()
+    chunk_counts = dict(
+        db.execute(
+            select(SearchChunk.meeting_id, func.count(SearchChunk.id))
+            .where(SearchChunk.meeting_id.in_(meeting_ids))
+            .group_by(SearchChunk.meeting_id)
+        ).all()
+    )
+    if not chunk_counts:
+        return set()
+    vector_counts = dict(
+        db.execute(
+            select(SearchVector.meeting_id, func.count(SearchVector.id))
+            .where(SearchVector.meeting_id.in_(meeting_ids))
+            .group_by(SearchVector.meeting_id)
+        ).all()
+    )
+    return {
+        meeting_id
+        for meeting_id, count in chunk_counts.items()
+        if int(vector_counts.get(meeting_id, 0)) < int(count)
+    }
 
 
 def ensure_corpora(db: Session, user: User) -> int:
@@ -146,10 +193,10 @@ def corpus_stats(db: Session, user: User) -> dict[str, Any]:
         .select_from(CorpusVersion)
         .join(Meeting, Meeting.id == CorpusVersion.meeting_id)
     )
-    chunk_scope = _owner_scope(user, SearchChunk.owner_id)
+    chunk_scope = _owner_scope(user, SearchChunk.owner_id, SearchChunk.workspace_id)
     if chunk_scope is not None:
         chunk_statement = chunk_statement.where(chunk_scope)
-    posting_scope = _owner_scope(user, SearchPosting.owner_id)
+    posting_scope = _owner_scope(user, SearchPosting.owner_id, SearchPosting.workspace_id)
     if posting_scope is not None:
         posting_statement = posting_statement.where(posting_scope)
     meeting_scope = _scope(user)
@@ -180,7 +227,7 @@ def _corpus_statistics(db: Session, user: User) -> tuple[int, float]:
     statement = select(
         func.count(SearchChunk.id), func.avg(SearchChunk.token_count)
     ).select_from(SearchChunk)
-    scope = _owner_scope(user, SearchChunk.owner_id)
+    scope = _owner_scope(user, SearchChunk.owner_id, SearchChunk.workspace_id)
     if scope is not None:
         statement = statement.where(scope)
     total_docs, avg_len = db.execute(statement).one()
@@ -228,8 +275,15 @@ def _hydrate_chunks(
     }
 
 
-def search_indexed(db: Session, user: User, query: str, limit: int = 5) -> list[dict[str, Any]]:
-    """BM25 over the inverted index; returns hits above the relevance floor."""
+def bm25_candidates(db: Session, user: User, query: str) -> list[tuple[float, int, int, int]]:
+    """Every chunk the lexical channel scores, best first.
+
+    The result is ``(score, matched_terms, meeting_id, chunk_id)``.  It
+    is the raw output of the channel: the relevance floor, the order and
+    the tie-breakers are already applied, but nothing has been hydrated
+    and nothing has been cut to a limit yet -- the fusion needs to see
+    the whole ranking.
+    """
     query_tokens = tokenize(query)
     if not query_tokens:
         return []
@@ -245,7 +299,7 @@ def search_indexed(db: Session, user: User, query: str, limit: int = 5) -> list[
         SearchPosting.doc_len,
         SearchPosting.meeting_id,
     ).where(SearchPosting.term.in_(terms))
-    scope = _owner_scope(user, SearchPosting.owner_id)
+    scope = _owner_scope(user, SearchPosting.owner_id, SearchPosting.workspace_id)
     if scope is not None:
         statement = statement.where(scope)
     # Plain tuples instead of ORM rows: the candidate set is the one
@@ -314,12 +368,26 @@ def search_indexed(db: Session, user: User, query: str, limit: int = 5) -> list[
     # Sort by score, then by matched terms; the meeting/chunk tie-breaker
     # keeps the order deterministic across runs.
     scored.sort(key=lambda entry: (-entry[0], -entry[1], entry[2], entry[3]))
+    return scored
 
+
+def select_hits(
+    db: Session,
+    user: User,
+    candidates: list[tuple[float, int, int, int]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Turn ranked candidates into the hits the caller reads.
+
+    The candidates are cut to the limit, deduplicated (the same wording
+    in two meetings is one answer, not two), and then hydrated with the
+    citations and the lineage of the decision they carry.
+    """
     limit = max(1, min(limit, 20))
     selected: list[tuple[float, int, int]] = []
     seen: set[tuple[int, str]] = set()
     hydrated: dict[int, dict[str, Any]] = {}
-    pending = scored
+    pending = list(candidates)
     batch_size = 64
     while pending and len(selected) < limit:
         batch = pending[:batch_size]
@@ -361,6 +429,10 @@ def search_indexed(db: Session, user: User, query: str, limit: int = 5) -> list[
         version.id: version
         for version in db.scalars(select(MinutesVersion).where(MinutesVersion.id.in_(version_ids)))
     }
+    # A decision that a later meeting replaced is marked as such, so
+    # that the reader is not handed a stale conclusion as if it were
+    # the current one.
+    lineage = supersede_map(db, item_ids)
 
     hits: list[dict[str, Any]] = []
     for score, matched_count, chunk_id in selected:
@@ -373,22 +445,29 @@ def search_indexed(db: Session, user: User, query: str, limit: int = 5) -> list[
             _citation(meeting, version, segment)
             for segment in segments_by_item.get(int(meta["minutes_item_id"]), [])
         ]
-        hits.append(
-            {
-                "field": meta["field"],
-                "field_label": FIELD_LABELS.get(meta["field"], meta["field"]),
-                "text": display_text(
-                    meta["field"], meta["text"], meta["owner_text"], meta["due_text"]
-                ),
-                "score": round(score, 4),
-                "matched_terms": matched_count,
-                "meeting_id": meeting.id,
-                "meeting_title": meeting.title,
-                "minutes_version": version.version,
-                "citations": citations,
-            }
-        )
+        hit = {
+            "field": meta["field"],
+            "field_label": FIELD_LABELS.get(meta["field"], meta["field"]),
+            "text": display_text(
+                meta["field"], meta["text"], meta["owner_text"], meta["due_text"]
+            ),
+            "score": round(score, 4),
+            "matched_terms": matched_count,
+            "meeting_id": meeting.id,
+            "meeting_title": meeting.title,
+            "minutes_version": version.version,
+            "citations": citations,
+        }
+        replacement = lineage.get(int(meta["minutes_item_id"]))
+        if replacement is not None:
+            hit["superseded_by"] = replacement
+        hits.append(hit)
     return hits
+
+
+def search_indexed(db: Session, user: User, query: str, limit: int = 5) -> list[dict[str, Any]]:
+    """BM25 over the inverted index; returns hits above the relevance floor."""
+    return select_hits(db, user, bm25_candidates(db, user, query), limit)
 
 
 def assemble_corpus(db: Session, user: User) -> list[dict[str, Any]]:
@@ -464,9 +543,11 @@ def _citation(meeting: Meeting, version: MinutesVersion, segment: TranscriptSegm
 
 __all__ = [
     "assemble_corpus",
+    "bm25_candidates",
     "corpus_stats",
     "ensure_corpora",
     "latest_approved_map",
     "search_indexed",
+    "select_hits",
     "stale_meetings",
 ]

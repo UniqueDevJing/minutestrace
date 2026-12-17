@@ -819,6 +819,384 @@ JOB_STAGE_SECONDS = _metric(Histogram, ...)   # ← 无条件使用
 
 ---
 
+## 生产上线：Phase 0–4 首次部署（2026-12-17）
+
+生产主机 `182.92.240.104`（Alibaba Cloud Linux 3）此前跑的是**升级前的旧版本**。
+本次把 Phase 0–4 部署上去，并在过程中发现并修掉三个**只有生产才会暴露**的缺陷。
+
+### 上线前的勘察（决定了方案）
+
+生产实况与仓库脚本的假设有四处不一致：
+
+| 仓库脚本假设 | 生产实况 | 后果 |
+|---|---|---|
+| 服务用户 `www-data` | `nginx`（无 www-data） | 单元文件装上后服务起不来（217/USER） |
+| Python 在 `/opt/py312/bin/python3.12` | 只有 `/usr/bin/python3.11`（venv 也是 3.11.13） | 建 venv 会失败 |
+| nginx 有 `sites-enabled/` | 只有 `conf.d/carenexus.conf` | 注入 include 的循环会读到不存在的文件 |
+| `/opt/minutestrace/web` 是软链 | 是实体目录 | `ln -sfn` 会把链接建到目录**里面**，看似成功实则未切换 |
+
+另外生产 nginx 的 `root` 是 `/var/www` 而非仓库版的 `/opt/minutestrace/web`，
+模型密钥 `MINUTESTRACE_LLM_API_KEY` 为空（模型调用 fail closed）。
+
+### 部署脚本重写：`deploy/install-server.sh`
+
+不再假设主机长什么样，改为**探测**：
+
+- **服务账号**：优先沿用主机上已有的单元文件里的用户，其次探测 `www-data`/`nginx`/`apache`；
+  两个单元文件都用它改写 `User=`/`Group=`。
+- **Python 解释器**：按 `venv → /opt/py312 → python3.12 → python3.11 → python3` 探测，
+  并校验版本 ≥ 3.11（fastapi 与 langgraph 的下限）。
+- **nginx**：先探测 `minutestrace-locations.conf` 是否已被 include，已 include 就不动；
+  没有才在找到的 `server {}` 里插入。
+- **版本指针**：`ln -sfn` 之后**校验 `readlink -f` 确实指向新版本**——
+  这是「看似成功、实则未切换」的解药（实体目录场景先改名让位）。
+- **回滚**：指针、web 目录、systemd 单元全部备份，
+  失败时自动还原并重启服务；`trap` 同时挂在 `ERR` 和 `EXIT` 上
+  （只挂 `ERR` 的话，`fail()` 里的 `exit 1` 不会触发回滚——这正是第一次失败时回滚没跑的原因）。
+- 就绪门禁不变：`/health/ready` 要求 DB 与**新鲜的 worker 心跳**同时正常。
+
+`deploy/preflight.sh` 的 Python 探测改为**优先 venv**（生产的系统 `python3` 是 3.6.8）。
+`deploy/backup.sh` 的 mysqldump 加 `--no-tablespaces`（应用账号没有 PROCESS 权限，会报错）。
+
+### 缺陷一：`DROP INDEX` 的方言差异（**生产才暴露**）
+
+第一次部署启动失败，API 退出码 3。根因：
+
+```python
+connection.execute(text(f"DROP INDEX {index_name}"))   # SQLite 语法
+```
+
+MySQL 需要 `DROP INDEX <name> ON <table>`，收到 SQLite 写法直接报 1064 语法错误。
+更糟的是这个异常是 `ProgrammingError`，而迁移只捕获 `IntegrityError` 与 `OperationalError`
+——**异常逃逸，整个启动中断**。
+
+SQLite 的测试全绿，因为 SQLite 接受不带 `ON` 的写法。**同一段代码在两种数据库上行为不同。**
+
+修法：抽出纯函数 `_drop_index_statement(dialect_name, index_name, table)` 按方言生成语句，
+并把 `ProgrammingError` 加进捕获范围（删索引是性能优化，不该阻断启动）。
+新增 `backend/tests/test_migration_dialect.py`（4 条）锁死这个差异。
+
+**验证方式**：不是「本地跑通了」，而是**把生产库 dump 成副本，在副本上跑真实迁移**：
+
+```
+副本表数: 21 → 迁移后 21
+schema_version: 1,2 → 1,2,4
+mt_action_item 行数: 6 → 6（不变）
+meeting 行数: 4 → 4（不变）
+旧索引 ix_mt_ai_call_log_purpose 残留: 0
+```
+
+### 缺陷二：worker 单元的用户没被替换
+
+`install-server.sh` 只对 `minutestrace-api.service` 做了 `User=`/`Group=` 改写，
+worker 单元是直接 `install` 上去的 → 仍写着 `www-data` → **217/USER 永远起不来**。
+worker 是跑转写与纪要生成的关键进程，它不起来等于「发布会静默失败」。
+
+### 缺陷三：回滚没被触发
+
+`trap rollback ERR` 只在**命令失败**时触发；脚本里的 `fail()` 走的是 `exit 1`，
+不经过 ERR trap → 第一次失败后**指针停在新版本、服务却起不来**，
+`current` 与 `web` 指向坏版本，旧版本被留在一边没人管。
+修法：同时挂 `EXIT` trap，并在成功路径显式清除两个 trap。
+
+### 上线后的验证
+
+| 项目 | 结果 |
+|---|---|
+| 服务状态 | `minutestrace-api` / `minutestrace-worker` 均 **active** |
+| `/health` | `{"status":"ok","database":"ok","worker":"ok","ready":true}` |
+| 版本指针 | `current → releases/3a449d1-fix1`、`web → web-releases/3a449d1-fix1` |
+| 前端资源 | `index-CiXDeoT7.js`（新版；旧版为 `index-BzI4opdB.js`） |
+| 路由 | 从运行中的 app 导出**真实路由表 53 条**逐条探测：**无一 404** |
+| 检索 | `证据` 命中 5 条（score 0.9815，带引用原文），`权限` 命中 4 条 |
+| 数据完整性 | meeting=4 / action_item=6 / minutes_version=3 / transcript=19 / user=2 **与上线前一致** |
+| 索引规模 | chunk=14 / posting=610 / minutes_item=14 / evidence_link=21 |
+| 浏览器实测 | 9 个页面零控制台错误，CLS=0，TTFB 28–38ms |
+| 后端测试 | **166 passed**（162 + 4 条方言回归） |
+| ruff | 全绿 |
+
+「模型设置 / 提示模板」对 demo 成员返回 403 —— 这是**正确的**（admin-only 路由），
+且旧版的「403 白屏」缺陷已修复：现在显示明确的「需要管理员权限」提示与 toast。
+
+### 一次由我自己造成的污染（已清理）
+
+路由探测时对 `/meetings/1/minutes/generate` 与 `/meetings/1/transcription` 发了 POST，
+真实触发了转写与纪要生成（minutes_version 3→4、transcript 19→27、job +2）。
+**探测路由时用 POST 会改变生产数据**——已按 id 精确删除该 draft 版本及其派生行，
+数据回到上线前状态（minutes_version=3 / transcript=19 / job=10）。
+
+### 流程改进（写给以后的我）
+
+- **部署脚本不能假设主机形态**：服务账号、Python 路径、nginx 布局、目录结构
+  全部要探测，否则脚本会在**切了一半**的时候崩掉，留下两版混合的状态。
+- **切换指针后必须校验**：`ln -sfn` 成功返回不等于版本真的切过去了。
+- **回滚要挂在 `EXIT` 上**：只挂 `ERR` 时，显式 `exit` 绕过它。
+- **方言差异要用真实数据库验证**：SQLite 的测试全绿不代表 MySQL 能跑；
+  把生产库 dump 成副本跑一遍，是最便宜的验证。
+- **探测路由不要一律用 POST**：写操作会真的改数据。
+
+---
+
+## Phase 5 · P5-6 混合检索（向量 + RRF + 重排）定稿（2026-12-18）
+
+P5-6 的目标是让检索从「能召回」变成「能把正确答案排在第一」。
+交付物是三件套：可插拔嵌入（向量通道）、加权 RRF 融合（双通道）、重排（新鲜度 + 时效性）。
+
+这一节的记录方式与前面不同：**不写「做了什么」，写「诊断出什么是坏的」**。
+因为中途我得出过一个错误结论，是被测量推翻的。
+
+### 起点：一个被推翻的结论
+
+中途我写过这样一段判断：
+
+> 向量通道是负贡献——加入向量后 nDCG 下降，所以默认应该关掉向量。
+
+这个结论是**错的**，而且错在方法上：我拿「混合检索 vs BM25」两个**内部都坏掉**的系统比大小。
+坏掉的系统不会因为多一个通道就变好，比出来的差值没有解释力。
+
+正确的做法是先问「重排为什么没起作用」。于是把 54 条困难用例按通道拆开跑：
+
+```
+通道                 R@1     R@5    R@10      MRR   nDCG@10      拒答    泄漏
+-----------------------------------------------------------------------
+词法 BM25         0.0000  0.7500  1.0000   0.3333    0.5125  1.0000     0
+词法+重排           0.7500  1.0000  1.0000   1.0000    0.9732  1.0000     0
+混合+重排           0.7500  1.0000  1.0000   1.0000    0.9732  1.0000     0
+仅向量             0.0000  0.8889  1.0000   0.2968    0.4982  1.0000     0
+```
+
+答案很清楚：**BM25 明明已经召回了正确答案（Recall@10 = 1.0），但 MRR 只有 0.3333**。
+正确的东西在列表里，只是排在第 3 位。**问题不在召回，在排序**——而排序完全由重排决定。
+（`Recall@1` 原本恒显示 0.0000，是因为评测脚本的 `DEFAULT_TOP_K` 里根本没有 `1`，
+这个指标从未被测量过却一直摆在表里。）
+
+### 缺陷一：两个 id 空间混用（重排失效的根因）
+
+`mt_decision_lineage.superseded_by_id` 指向的是**谱系表自己的主键** `DecisionLineage.id`，
+而重排要判断的候选是 `mt_minutes_item.id`。这两个是**独立自增序列**，值域相同、语义完全不同。
+
+代码把它们直接比：
+
+```python
+if item_id in replacements:      # item_id 是 minutes_item.id
+    factor *= 1.0 + settings.rerank_currency_weight
+```
+
+`replacements` 里装的是谱系表主键 → **两个集合几乎永不相交** → 时效性调整**从未生效**，
+而且是**静默失效**：不报错、不告警，只是重排少了一半因子。
+
+修法是补一次 join，把谱系主键解析回它代表的分钟条目 id：
+
+```python
+replacement_rows = db.execute(
+    select(DecisionLineage.id, DecisionLineage.minutes_item_id).where(
+        DecisionLineage.id.in_(replacement_ids)
+    )
+).all()
+replacements = {int(item_id) for _row_id, item_id in replacement_rows}
+```
+
+**这类缺陷为什么难发现**：它不会让任何测试变红。测试里的 id 常常「碰巧」对得上——
+小数据集上谱系表和条目表的 id 序列只有 1、2、3，重排照样生效。
+修完后我专门给回归测试加了 6 个填充条目**把两个 id 空间拉开**，
+再把修复回退，测试如实失败（`assert 8 in {2}`）。**没有区分度的测试等于没有测试。**
+
+### 缺陷二：重排用了加法，而量纲不对
+
+原实现：
+
+```python
+adjusted = raw/best + settings.rerank_freshness_weight * recency
+```
+
+`raw/best` 是归一化到 0–1 的相关性，`w * recency` 是 0–0.12 的新鲜度奖励。
+把两者**相加**，等于让「新鲜度」覆盖「相关性」——一条完全不相关但最新的内容，
+加上 0.12 之后可能盖过一条高度相关但稍旧的内容。相关性是**序**，新鲜度是**修饰**，
+两者不在同一个量纲上，不能相加。
+
+改成**乘性因子**：
+
+```python
+factor = 1.0
+if day and span > 0 and newest:
+    recency = (day - oldest).days / span          # 0 = 最旧, 1 = 最新
+    factor *= 1.0 + settings.rerank_freshness_weight * recency
+if item_id in replacements:
+    factor *= 1.0 + settings.rerank_currency_weight
+if item_id in replaced:
+    factor *= 1.0 - settings.rerank_currency_weight
+adjusted = raw_score * factor
+```
+
+乘性保证了一条不变量：**排序不随融合分的绝对大小改变**。
+（融合分放大 1000 倍，排序与分数比例不变。）这条不变量写进了回归测试：
+把融合分放大 1000 倍，断言排序不变、比例不变——加性实现会失败（`1.1017 != 110.17`）。
+
+另外，决策可能**同时**是「被取代的」和「取代别人的」——谱系链中间的决策正是如此。
+两个调整会相互抵消，而这正是链中间那条决策应得的结果：它已经是历史，但当年确实是当时的现行版本。
+
+### 缺陷三：谱系链断在中间
+
+谱系链接用的是「取相似度最高的一条前驱」。在三段评审（评审1→评审2→评审3）里，
+评审2 的决策既被评审1 取代、又被评审3 取代，本该形成 R1←R2←R3 的链；
+但「取最高分前驱」会让评审2 只连到 R1，而评审3 反过来把 R2 连过去时，
+R2 的 `supersedes_id` 被覆盖 → **链断成两段**，中间的节点同时挂两头，状态自相矛盾。
+
+修法是把「最高分」换成**时间序**：
+
+- `_most_recent(earlier, normalized)` —— 取时间上**最近**的相似前驱（取代我的那条）；
+- `_earliest(later, normalized)` —— 取时间上**最早**的相似后继（取代我的那条）；
+- `_existing_decisions` 增加显式时序 `ORDER BY decided_on, meeting_id, id`。
+
+修前 → 修后：
+
+```
+修前: (1,'superseded',37,3)  (2,'active',38,None)  (3,'active',39,None)   replaced=30  replacements=24
+修后: (1,'superseded',None,2) (2,'superseded',1,3)   (3,'active',2,None)     replaced=36  replacements=36
+```
+
+### 缺陷四：跨项目的同话题被误连成一条决策
+
+相似度阈值是 0.6。两条决策文本相似度 0.75，看着像同一件事——
+但它们分属**两个不同项目**（同一个话题词，不同项目主体）。
+按纯相似度链接，A 项目的决策会被 B 项目的决策取代，**污染了另一个项目的结论**。
+
+加主体一致性判定：
+
+```python
+SUBJECT_PREFIX_MIN = 2
+
+def _subject_agreement(left: str, right: str) -> bool:
+    if not left or not right:
+        return False
+    if left in right or right in left:
+        return True
+    prefix = 0
+    for first, second in zip(left, right):
+        if first != second:
+            break
+        prefix += 1
+    return prefix >= SUBJECT_PREFIX_MIN
+
+def _is_same_decision(left: str, right: str) -> bool:
+    if _similarity(left, right) < SIMILARITY_THRESHOLD:
+        return False
+    return _subject_agreement(left, right)
+```
+
+主体词相同 / 互含 / 前缀重合 ≥2 字符才算同一条决策。
+这让「同项目跨轮次」继续连，「跨项目同话题」不再连。
+
+### 顺带修掉的：循环导入
+
+`embedding/local.py` 曾 `from ..search.tokenizer import tokenize`，
+触发 `search/__init__.py` → `corpus.py` → `from ..embedding import default_provider`
+（模块部分初始化）→ **ImportError**。
+表现是「先 `import app.infrastructure.embedding` 就崩，先 `import app.infrastructure.search` 就没事」——
+取决于谁先被导入。
+
+修法是把 tokenizer 从 `app/infrastructure/search/tokenizer.py` 提升为
+`app/infrastructure/tokenizer.py`（**叶子模块**，谁都能依赖它），更新 8 处引用。
+两个导入顺序都验证过：`import app.infrastructure.embedding` → OK，
+`import app.infrastructure.search` → OK，`import app.knowledge` → OK。
+
+### 评测自身也修了两处
+
+评测工具不可信时，上面所有的数都不能信。两处问题：
+
+1. **标签歧义**：议题类用例的「期望答案」条目原文复述了决策的全文，
+   于是期望条目是决策条目的**超集文档**，检索命中哪条都算对 → 指标虚高。
+   改为新增独立的第 4 段（许宁），让议题引用 `segments[3].id`。
+2. **Recall@1 从未被测量**：`DEFAULT_TOP_K` 里漏了 `1`，`recall_at_k.get("1")` 恒为 `None`，
+   表里却一直显示 `0.0000`。补入 `(1, 5, 10, 20)`。
+
+### 结论：默认策略从 `hybrid` 改为 `auto`
+
+修复后重跑，**重排**这一项的贡献一目了然：
+
+| 指标 | BM25 基线 | +重排 | 混合检索 | 默认策略 | 默认 vs 基线 |
+|---|---|---|---|---|---|
+| Recall@1 | 0.0000 | 0.7500 | 0.7500 | 0.7500 | — |
+| Recall@5 | 0.7500 | 1.0000 | 1.0000 | 1.0000 | +33.3% |
+| Recall@10 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | +0.0% |
+| MRR | 0.3333 | 1.0000 | 1.0000 | 1.0000 | +200.0% |
+| nDCG@10 | 0.5125 | 0.9732 | 0.9732 | 0.9732 | +89.9% |
+| 拒答准确率 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | +0.0% |
+
+越权命中：BM25 0 条 / 混合 0 条 / 默认 0 条。**重排把 MRR 从 0.3333 拉到 1.0000。**
+
+但「混合检索」与「词法+重排」两栏数字**完全一样**——因为默认的嵌入提供者是
+`local-hash-v1`（离线哈希投影，128 维）。它对语义近义词的余弦接近 0：
+
+```
+灰度发布 vs 分批放量 = 0.0351
+扩容 vs 增加机器     = 0.0000
+```
+
+**它只能识别字面相同的词**，和倒排索引做的事重合。
+向量权重扫描直接证实了这一点：
+
+```
+      权重      R@1      R@5      MRR   nDCG@10      拒答
+    0.00   0.7500   1.0000   1.0000    0.9732  1.0000
+    0.15   0.7500   1.0000   1.0000    0.9732  1.0000
+    0.30   0.7500   1.0000   1.0000    0.9732  1.0000
+    0.45   0.7500   1.0000   1.0000    0.9732  1.0000
+    0.60   0.7500   1.0000   1.0000    0.9732  1.0000
+    0.90   0.7500   1.0000   1.0000    0.9710  1.0000
+```
+
+权重从 0.00 扫到 0.60，**指标一位都没变**——向量通道的排序**从未进入最终决策**。
+（0.90 时 nDCG 略降到 0.9710，是向量通道终于挤进来一点、但挤的是噪声。）
+
+所以最终决策不是「关掉向量」，而是**让策略按提供者的实际能力分流**：
+
+```python
+def resolve_strategy(strategy: str = "") -> tuple[str, str]:
+    chosen = (strategy or settings.retrieval_strategy or "auto").strip().lower()
+    if chosen == "bm25":    return "bm25", "bm25"
+    if chosen == "lexical": return "lexical", "lexical"
+    if chosen == "hybrid":  return "hybrid", "hybrid"
+    if chosen != "auto":    raise ValueError(f"未知的检索策略：{chosen}")
+    provider = default_provider()
+    if getattr(provider, "semantic", False):
+        return "hybrid", "auto"
+    return "lexical", "auto"
+```
+
+`EmbeddingProvider` 协议新增 `semantic: bool`（`local-hash-v1` = False，`remote-openai` = True）。
+默认策略从 `hybrid` 改为 `auto`：离线提供者走「词法 + 重排」，语义模型走双通道融合。
+**向量通道的代码保留、接口不变，只是不再假装自己有语义能力。**
+
+检索报告里会写明实际跑了哪些通道（`strategy` / `requested` / `channels` / `embedding_model`），
+所以「为什么这次没有语义通道」在响应里是可见的，不是猜的。
+
+### 回归保护
+
+新增 `backend/tests/test_phase5_hybrid_retrieval.py`（**18 条**），覆盖：
+
+- 两个 id 空间不会混用（用填充条目拉开 id，造出真正能失败的场景）；
+- 重排的乘性量纲不变性（融合分放大 1000 倍，排序与比例不变）；
+- 谱系链 R1←R2←R3 不断裂、中间节点状态自洽；
+- 跨项目同话题不会被连成一条决策；
+- 提供者能力标记与 `auto` 策略分流；
+- 向量表落库 / 租户隔离 / 重建幂等；
+- RRF 的排序性质；
+- 检索报告的可解释性。
+
+每个缺陷的测试都**逐个回退修复验证过会失败**——不能失败就说明测试没区分度。
+
+后端全量 **231 passed**（213 原有 + 18 新增）；前端构建通过（无需前端改动，
+命令面板走的是 `/meetings?query=` 会议标题检索，与 `/knowledge/search` 无关）。
+
+### 顺带发现的评测集问题
+
+饱和评测集（`backend/eval/results/retrieval_ci.json`）在修复后无退化：
+Recall@1=0.9 / Recall@10=1.0 / MRR=0.95 / nDCG@10=0.9631 / 拒答=1.0 / 零泄漏，
+`check_gates.py` 门禁通过。
+
+---
+
 ## 阶段总览
 
 | Phase | 内容 | 状态 |
@@ -828,6 +1206,10 @@ JOB_STAGE_SECONDS = _metric(Histogram, ...)   # ← 无条件使用
 | 2 | 数据模型与检索层重建（倒排索引 / 版本化缓存 / 消除哨兵值） | ✅ 已完成 |
 | 3 | 前端设计系统重建（令牌管线 / 三态主题 / DataTable / 原生 SVG 图表） | ✅ 已完成 |
 | 4 | 护城河放大与协作能力（首页待办 / 三维评分 / 多模型对照 / 跨会议行动项 / SSE / 命令面板 / i18n） | ✅ 已完成 |
-| 5 | MCP 生态接入与规模化就绪 | ⬜ 待做 |
+| 4.5 | **生产上线（Phase 0–4 部署到 182.92.240.104）** | ✅ **已完成**（2026-12-17，修复 3 个生产专属缺陷） |
+| 5 | MCP 生态接入与规模化就绪 | ✅ 已完成（P5-1～P5-10 全部完成并通过全量验证） |
 
+> **交接入口**：[`HANDOFF_PHASE5_20261217.md`](HANDOFF_PHASE5_20261217.md)
+> ——已完成清单、未提交改动清单与提交命令、P5-7～P5-10 的起点与雷区、工程纪律。
+>
 > Git 操作（add / commit / push / PR / merge）由仓库维护者执行。

@@ -29,12 +29,14 @@ from app.models import (
     ActionItem,
     AgentRun,
     AiCallLog,
+    DecisionLineage,
     EvidenceLink,
     Meeting,
     MinutesItem,
     MinutesVersion,
     SearchChunk,
     SearchPosting,
+    SearchVector,
     TranscriptSegment,
     User,
 )
@@ -353,6 +355,38 @@ def _seed_scale(db, owner: User, *, meetings: int = 400) -> None:
             .where(EvidenceLink.meeting_id == meeting.id)
             .values(minutes_item_id=db.scalar(select(func.max(MinutesItem.id)).where(MinutesItem.meeting_id == meeting.id)))
         )
+        # The decision lineage of the same meeting: one row per meeting,
+        # half of them replaced by the next meeting's row.
+        decision = MinutesItem(
+            meeting_id=meeting.id,
+            minutes_version_id=version.id,
+            field="decisions",
+            ordinal=0,
+            text="决定由周岚负责迁移校验。",
+            owner_text="",
+            due_text="",
+            needs_confirmation=False,
+            evidence_count=1,
+        )
+        db.add(decision)
+        db.flush()
+        db.add(
+            DecisionLineage(
+                workspace_id=owner.workspace_id,
+                minutes_item_id=decision.id,
+                meeting_id=meeting.id,
+                decision_text="决定由周岚负责迁移校验。",
+                normalized_text="决定由周岚负责迁移校验",
+                decided_on=now.date(),
+                status="superseded" if index % 2 else "active",
+            )
+        )
+    db.flush()
+    # The replaced decisions point at the decision of the next meeting.
+    lineage = list(db.scalars(select(DecisionLineage).order_by(DecisionLineage.id)))
+    for position, row in enumerate(lineage):
+        if row.status == "superseded" and position + 1 < len(lineage):
+            row.superseded_by_id = lineage[position + 1].id
     db.commit()
     # Give the planner the statistics it needs to prefer an index.
     db.execute(text("ANALYZE"))
@@ -450,8 +484,9 @@ def test_an_existing_installation_is_upgraded_in_place(tmp_path):
     for expected in (
         "ix_mt_action_item_status_due",
         "ix_mt_action_item_owner_id",
-        "ix_mt_search_posting_term_owner",
-        "ix_mt_search_chunk_owner_len",
+        "ix_mt_search_posting_term_workspace_owner",
+        "ix_mt_search_chunk_workspace_owner_len",
+        "ix_mt_meeting_workspace_owner_starts_at",
     ):
         assert expected in indexes, f"升级后缺少索引 {expected}"
 
@@ -517,14 +552,16 @@ def test_the_index_list_of_the_plan_is_complete(db_session):
         "ix_mt_ai_call_log_purpose_created",
         "ix_mt_transcript_segment_current",
         # The ones Phase 2 added on top of the list.
-        "ix_mt_meeting_owner_starts_at",
+        "ix_mt_meeting_workspace_owner_starts_at",
         "ix_mt_action_item_status_created",
         "ix_mt_action_item_owner_id",
         "ix_mt_action_item_due_date",
         "ix_mt_minutes_item_meeting_field",
         "ix_mt_evidence_link_meeting_segment",
-        "ix_mt_search_posting_term_owner",
-        "ix_mt_search_chunk_owner_len",
+        "ix_mt_search_posting_term_workspace_owner",
+        "ix_mt_search_chunk_workspace_owner_len",
+        "ix_mt_meeting_workspace_owner_starts_at",
+        "ix_mt_user_workspace_id",
     }
     missing = sorted(expected - present)
     assert not missing, "缺少索引：" + ", ".join(missing)
@@ -566,6 +603,9 @@ def test_no_index_is_kept_without_a_query_behind_it(db_session):
         "ix_mt_employee_profile_user_id",
         "ix_mt_worker_heartbeat_worker_id",
         "ix_mt_worker_heartbeat_last_seen_at",
+        # The slug of a workspace is unique; the index exists because of
+        # that constraint, not because of a query.
+        "ix_mt_workspace_slug",
     }
     served = {
         "ix_mt_minutes_version_meeting_status_version",
@@ -581,14 +621,38 @@ def test_no_index_is_kept_without_a_query_behind_it(db_session):
         "ix_mt_action_item_meeting_id",
         "ix_mt_minutes_item_meeting_field",
         "ix_mt_evidence_link_meeting_segment",
-        "ix_mt_meeting_owner_starts_at",
-        "ix_mt_search_posting_term_owner",
+        "ix_mt_meeting_workspace_owner_starts_at",
+        "ix_mt_search_posting_term_workspace_owner",
         "ix_mt_search_posting_owner_id",
-        "ix_mt_search_chunk_owner_len",
+        "ix_mt_search_chunk_workspace_owner_len",
+        "ix_mt_user_workspace_id",
         "ix_mt_ai_call_log_purpose_created",
         "ix_mt_transcript_segment_current",
         # The worker polls the queue by status.
         "ix_mt_job_status",
+        # Phase 5: the audit trail and the event stream are read by
+        # workspace and time, by actor, and by aggregate.
+        "ix_mt_audit_log_workspace_time",
+        "ix_mt_audit_log_workspace_actor",
+        "ix_mt_domain_event_workspace_type_time",
+        "ix_mt_domain_event_workspace_aggregate",
+        # The sessions of one user, one family and one refresh token.
+        "ix_mt_auth_session_user",
+        "ix_mt_auth_session_family",
+        "ix_mt_auth_session_refresh_hash",
+        # Phase 5: the decisions a later meeting replaced are read per
+        # workspace (the whole feed) and per meeting (the minutes view).
+        "ix_mt_decision_lineage_workspace_status",
+        "ix_mt_decision_lineage_workspace_meeting",
+        # Phase 5.6: the vector channel reads the vectors of the visible
+        # corpus (workspace and owner), and the corpus rebuild deletes
+        # the vectors of the meeting it rebuilds.
+        "ix_mt_search_vector_workspace_owner",
+        "ix_mt_search_vector_meeting_id",
+        # Phase 5.7: delayed retry claim window, DLQ ordering, and effect lookup.
+        "ix_mt_job_available_at",
+        "ix_mt_job_dead_lettered_at",
+        "ix_mt_job_effect_job_id",
     }
     present = {
         index["name"]
@@ -605,16 +669,20 @@ def test_the_key_queries_reach_their_rows_through_an_index(db_session, owner):
     cases: list[tuple[str, object, str]] = [
         (
             "检索候选",
-            select(SearchPosting.term, SearchPosting.chunk_id, SearchPosting.tf)
-            .where(SearchPosting.term.in_(["迁移", "校验"]), SearchPosting.owner_id == owner.id),
-            "ix_mt_search_posting_term_owner",
+            select(SearchPosting.term, SearchPosting.chunk_id, SearchPosting.tf).where(
+                SearchPosting.term.in_(["迁移", "校验"]),
+                SearchPosting.workspace_id == owner.workspace_id,
+                SearchPosting.owner_id == owner.id,
+            ),
+            "ix_mt_search_posting_term_workspace_owner",
         ),
         (
             "语料统计",
             select(func.count(SearchChunk.id), func.avg(SearchChunk.token_count)).where(
-                SearchChunk.owner_id == owner.id
+                SearchChunk.workspace_id == owner.workspace_id,
+                SearchChunk.owner_id == owner.id,
             ),
-            "ix_mt_search_chunk_owner_len",
+            "ix_mt_search_chunk_workspace_owner_len",
         ),
         (
             "最新已批准版本",
@@ -659,8 +727,12 @@ def test_the_key_queries_reach_their_rows_through_an_index(db_session, owner):
         ),
         (
             "会议列表",
-            select(Meeting.id).where(Meeting.owner_id == owner.id, Meeting.starts_at >= datetime(2020, 1, 1)),
-            "ix_mt_meeting_owner_starts_at",
+            select(Meeting.id).where(
+                Meeting.workspace_id == owner.workspace_id,
+                Meeting.owner_id == owner.id,
+                Meeting.starts_at >= datetime(2020, 1, 1),
+            ),
+            "ix_mt_meeting_workspace_owner_starts_at",
         ),
         (
             "结构化条目",
@@ -673,6 +745,36 @@ def test_the_key_queries_reach_their_rows_through_an_index(db_session, owner):
                 EvidenceLink.meeting_id == 1, EvidenceLink.segment_id == 1
             ),
             "ix_mt_evidence_link_meeting_segment",
+        ),
+        (
+            "决策更新流",
+            select(DecisionLineage.id).where(
+                DecisionLineage.workspace_id == owner.workspace_id,
+                DecisionLineage.status == "superseded",
+                DecisionLineage.superseded_by_id.isnot(None),
+            ),
+            "ix_mt_decision_lineage_workspace_status",
+        ),
+        (
+            "某次会议的决策谱系",
+            select(DecisionLineage.id).where(
+                DecisionLineage.workspace_id == owner.workspace_id,
+                DecisionLineage.meeting_id == 1,
+            ),
+            "ix_mt_decision_lineage_workspace_meeting",
+        ),
+        (
+            "向量通道读取可见语料",
+            select(SearchVector.chunk_id).where(
+                SearchVector.workspace_id == owner.workspace_id,
+                SearchVector.owner_id == owner.id,
+            ),
+            "ix_mt_search_vector_workspace_owner",
+        ),
+        (
+            "重建语料时删除旧向量",
+            select(SearchVector.id).where(SearchVector.meeting_id == 1),
+            "ix_mt_search_vector_meeting_id",
         ),
     ]
 
@@ -690,11 +792,15 @@ def test_no_key_query_falls_back_to_a_full_scan(db_session, owner):
 
     statements = [
         select(SearchPosting.chunk_id).where(SearchPosting.term.in_(["迁移"])),
-        select(func.count(SearchChunk.id)).where(SearchChunk.owner_id == owner.id),
+        select(func.count(SearchChunk.id)).where(
+            SearchChunk.workspace_id == owner.workspace_id, SearchChunk.owner_id == owner.id
+        ),
         select(ActionItem.id).where(ActionItem.status == "open", ActionItem.due_date < date.today()),
         select(AgentRun.id).where(AgentRun.status == "waiting_human"),
         select(AiCallLog.id).where(AiCallLog.purpose == "minutes_generation"),
-        select(Meeting.id).where(Meeting.owner_id == owner.id),
+        select(Meeting.id).where(
+            Meeting.workspace_id == owner.workspace_id, Meeting.owner_id == owner.id
+        ),
     ]
     scanned: list[str] = []
     for statement in statements:

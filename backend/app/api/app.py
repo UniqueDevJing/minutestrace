@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from ..database import SessionLocal, engine, init_db
+from ..mcp_server import build_mcp_http_app, create_mcp_server
 from ..observability import configure_logging
 from ..observability.tracing import instrument_sqlalchemy, setup_tracing
 from ..seed import seed
@@ -38,7 +39,10 @@ async def lifespan(app: FastAPI):
         seed(db)
     setup_tracing(app)
     instrument_sqlalchemy(engine)
-    yield
+    mcp_instance = create_mcp_server()
+    app.state.mcp_http_app = build_mcp_http_app(mcp_instance)
+    async with mcp_instance.session_manager.run():
+        yield
 
 
 def create_app() -> FastAPI:
@@ -73,6 +77,16 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     for router in ROUTERS:
         app.include_router(router)
+
+    async def _mcp_asgi(scope, receive, send):
+        http_app = getattr(app.state, "mcp_http_app", None)
+        if http_app is None:
+            mcp_instance = create_mcp_server()
+            http_app = build_mcp_http_app(mcp_instance)
+            app.state.mcp_http_app = http_app
+        await http_app(scope, receive, send)
+
+    app.mount("/mcp", _mcp_asgi)
     return app
 
 

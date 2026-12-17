@@ -12,6 +12,7 @@ from ...application.pagination import page_envelope, page_request
 from ...application.read_models import observability_payload
 from ...application.serializers import run_dict
 from ...database import get_db
+from ...workspaces import meeting_visibility
 from ...infrastructure.search.index import corpus_stats
 from ...models import AgentRun, Meeting, User
 from ..dependencies import current_user
@@ -31,7 +32,7 @@ def assistant_runs(
     request = page_request(page, page_size)
     filters: list[Any] = []
     if user.role != "admin":
-        filters.append(Meeting.owner_id == user.id)
+        filters.append(meeting_visibility(user))
     if query.strip():
         filters.append(Meeting.title.like(f"%{query.strip()}%"))
     if status_filter.strip():

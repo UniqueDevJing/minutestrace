@@ -26,6 +26,7 @@ from ...application.pagination import page_envelope, page_request
 from ...application.read_models import meeting_center_rows, meeting_center_scope
 from ...application.serializers import asset_dict, job_dict
 from ...database import SessionLocal, get_db
+from ...workspaces import meeting_visibility
 from ...models import Job, Meeting, MeetingAsset, User
 from ..dependencies import current_user
 
@@ -43,7 +44,7 @@ STREAM_IDLE_TIMEOUT = 1800.0
 
 def _scope(user: User):
     """The ownership filter -- the same boundary every other read uses."""
-    return None if user.role == "admin" else Meeting.owner_id == user.id
+    return meeting_visibility(user)
 
 
 @router.get("/meeting-center/minutes")
@@ -153,6 +154,46 @@ def meeting_center_transcription(    query: str = Query(default="", max_length=1
     return page_envelope(items, total, request)
 
 
+@router.get("/meeting-center/dead-letters")
+def meeting_center_dead_letters(
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    request = page_request(page, page_size)
+    scope = _scope(user)
+    filters: list[Any] = [Job.status == "dead_letter"]
+    if scope is not None:
+        filters.append(scope)
+    total = int(
+        db.scalar(
+            select(func.count(Job.id))
+            .select_from(Job)
+            .outerjoin(Meeting, Meeting.id == Job.meeting_id)
+            .where(*filters)
+        )
+        or 0
+    )
+    rows = db.execute(
+        select(Job, Meeting)
+        .outerjoin(Meeting, Meeting.id == Job.meeting_id)
+        .where(*filters)
+        .order_by(Job.dead_lettered_at.desc(), Job.id.desc())
+        .offset(request.offset)
+        .limit(request.limit)
+    ).all()
+    items = [
+        job_dict(job)
+        | {
+            "meeting_id": job.meeting_id,
+            "meeting_title": meeting.title if meeting else "",
+        }
+        for job, meeting in rows
+    ]
+    return page_envelope(items, total, request)
+
+
 # --------------------------------------------------------------------------
 # Live status stream
 # --------------------------------------------------------------------------
@@ -191,7 +232,7 @@ def meeting_center_events_ticket(user: User = Depends(current_user)) -> dict[str
     return {"ticket": ticket, "expires_in": 60}
 
 
-def _tracked_jobs(db: Session, user_id: int, is_admin: bool, since) -> list[Job]:
+def _tracked_jobs(db: Session, user: User, since) -> list[Job]:
     """The jobs whose state the stream keeps an eye on.
 
     Two groups: the ones that are still running, and the ones that
@@ -199,8 +240,7 @@ def _tracked_jobs(db: Session, user_id: int, is_admin: bool, since) -> list[Job]
     visible even when the timestamp column only has second resolution.
     """
     statement = select(Job).join(Meeting, Meeting.id == Job.meeting_id)
-    if not is_admin:
-        statement = statement.where(Meeting.owner_id == user_id)
+    statement = statement.where(meeting_visibility(user))
     statement = statement.where(
         Job.status.in_(["queued", "running"]) | (Job.updated_at >= since)
     ).order_by(Job.updated_at.desc()).limit(200)
@@ -234,7 +274,6 @@ def meeting_center_events(
         user = db.get(User, user_id)
         if not user or not user.enabled:
             raise HTTPException(status_code=401, detail="账号不可用")
-        is_admin = user.role == "admin"
 
     async def stream():
         from datetime import datetime, timedelta, timezone
@@ -247,7 +286,7 @@ def meeting_center_events(
                 break
             since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=90)
             with SessionLocal() as db:
-                jobs = _tracked_jobs(db, user_id, is_admin, since)
+                jobs = _tracked_jobs(db, user, since)
                 changes = []
                 for job in jobs:
                     signature = _signature(job)

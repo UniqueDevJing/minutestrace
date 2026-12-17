@@ -17,7 +17,7 @@ def test_worker_recovers_stale_jobs_with_bounded_retries(client):
         recover_stale_jobs(db)
         db.refresh(retry); db.refresh(exhausted)
         assert retry.status == 'queued'
-        assert exhausted.status == 'failed'
+        assert exhausted.status == 'dead_letter'
 
 
 @pytest.mark.parametrize('line', ['[00:60] 张三：确认发布', '[00:99:01] 张三：确认发布', '[00:01:99] 张三：确认发布'])

@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 
 from ...ai import QwenClient
 from ...application.pagination import page_envelope, page_request
+from ...workspaces import meeting_visibility, workspace_of
+from ...application.events import record_audit
 from ...application.serializers import (
     asset_dict,
     job_dict,
@@ -36,6 +38,7 @@ from ...domain.policies.review_scoring import score_dimensions
 from ...evidence import PENDING, evidence_metrics
 from ...infrastructure.export.documents import confidence_section, evidence_appendix, export_content
 from ...infrastructure.storage.uploads import ALLOWED_UPLOAD_TYPES, upload_magic_ok
+from ...knowledge import decision_updates_for_meeting
 from ...models import (
     ActionItem,
     AgentRun,
@@ -79,7 +82,7 @@ def list_meetings(
     request = page_request(page, page_size)
     filters: list[Any] = []
     if user.role != "admin":
-        filters.append(Meeting.owner_id == user.id)
+        filters.append(meeting_visibility(user))
     if query.strip():
         filters.append(Meeting.title.like(f"%{query.strip()}%"))
     total = int(db.scalar(select(func.count(Meeting.id)).where(*filters)) or 0)
@@ -97,6 +100,7 @@ def list_meetings(
 @router.post("/meetings", status_code=201)
 def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     meeting = Meeting(
+        workspace_id=workspace_of(user),
         title=payload.title,
         starts_at=payload.starts_at.replace(tzinfo=None),
         owner_id=user.id,
@@ -142,7 +146,7 @@ async def upload_asset(
     if declared and declared.isdigit() and int(declared) > settings.max_upload_bytes + 1024 * 1024:
         raise HTTPException(status_code=413, detail=f"文件不能超过 {settings.upload_limit_mb} MB")
     if settings.max_total_upload_mb_per_owner > 0:
-        used = db.scalar(select(func.coalesce(func.sum(MeetingAsset.size_bytes), 0)).join(Meeting, Meeting.id == MeetingAsset.meeting_id).where(Meeting.owner_id == meeting.owner_id)) or 0
+        used = db.scalar(select(func.coalesce(func.sum(MeetingAsset.size_bytes), 0)).join(Meeting, Meeting.id == MeetingAsset.meeting_id).where(Meeting.owner_id == meeting.owner_id, Meeting.workspace_id == meeting.workspace_id)) or 0
         if used >= settings.max_total_upload_mb_per_owner * 1024 * 1024:
             raise HTTPException(status_code=413, detail="上传总配额已用完")
     safe_name = Path(file.filename or "upload.bin").name
@@ -182,6 +186,7 @@ async def upload_asset(
         media_type = expected_type
         kind = "audio" if media_type.startswith(("audio/", "video/")) else "document"
         asset = MeetingAsset(
+            workspace_id=int(meeting.workspace_id or 1),
             meeting_id=meeting_id,
             file_name=safe_name,
             media_type=media_type,
@@ -543,9 +548,17 @@ def update_action_item(meeting_id: int, item_id: int, payload: ActionItemUpdate,
 
 @router.get("/meetings/{meeting_id}/minutes")
 def get_minutes(meeting_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    authorize_meeting(db, meeting_id, user)
+    meeting = authorize_meeting(db, meeting_id, user)
     versions = list(db.scalars(select(MinutesVersion).where(MinutesVersion.meeting_id == meeting_id).order_by(MinutesVersion.version.desc())))
-    return {"current": version_dict(db, versions[0]) if versions else None, "versions": [version_dict(db, item) for item in versions]}
+    return {
+        "current": version_dict(db, versions[0]) if versions else None,
+        "versions": [version_dict(db, item) for item in versions],
+        # The decisions of this meeting that a later meeting replaced.
+        # The reader has to see it next to the decision itself, not in
+        # a list of its own: a conclusion that no longer holds must not
+        # be read as if it did.
+        "decision_updates": decision_updates_for_meeting(db, meeting),
+    }
 
 
 @router.post("/meetings/{meeting_id}/review-runs", status_code=202)
@@ -561,7 +574,7 @@ def queue_review(meeting_id: int, db: Session = Depends(get_db), user: User = De
     if active:
         return run_dict(db, active)
     _enforce_job_quota(db, meeting)
-    run = AgentRun(meeting_id=meeting_id, minutes_version_id=version.id, status="queued")
+    run = AgentRun(workspace_id=int(meeting.workspace_id or 1), meeting_id=meeting_id, minutes_version_id=version.id, status="queued")
     db.add(run)
     db.flush()
     create_job(db, "agent_review", meeting_id, f"review:{version.id}:{run.id}", run_id=run.id)
@@ -609,6 +622,18 @@ def _export_minutes(meeting_id: int, format: str, db: Session, user: User) -> Re
     sections = [(confidence_title, confidence_rows), *sections, (appendix_title, appendix_rows)]
     safe_title = "".join(char for char in meeting.title if char not in '\\/:*?"<>|')[:60] or "会议纪要"
     encoded_title = quote(f"{safe_title}-V{version.version}")
+    # A document that leaves the system is an event of its own: the audit
+    # trail says who took which approved minutes out of the workspace.
+    record_audit(
+        db,
+        "minutes.export",
+        target_type="minutes_version",
+        target_id=version.id,
+        actor=user,
+        workspace_id=int(meeting.workspace_id or 1),
+        detail={"meeting_id": meeting.id, "format": format, "version": version.version},
+    )
+    db.commit()
     if format == "md":
         lines = [
             f"# {meeting.title}",

@@ -20,7 +20,7 @@ from .index import (
     search_indexed,
     stale_meetings,
 )
-from .tokenizer import tokenize
+from ..tokenizer import tokenize
 
 __all__ = [
     "FIELD_LABELS",

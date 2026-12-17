@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from ...application.analytics import DEFAULT_RANGE, RANGE_LABELS, dashboard_summary, resolve_range
 from ...application.serializers import meeting_list_dicts
 from ...database import get_db
+from ...workspaces import meeting_visibility
 from ...models import ActionItem, Meeting, User
 from ..dependencies import current_user
 
@@ -36,7 +37,7 @@ def dashboard(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     summary = dashboard_summary(db, user, range_key=range, status=status)
-    scope = None if user.role == "admin" else Meeting.owner_id == user.id
+    scope = meeting_visibility(user)
     key, cutoff = resolve_range(range)
 
     meeting_statement = select(Meeting).order_by(Meeting.starts_at.desc())

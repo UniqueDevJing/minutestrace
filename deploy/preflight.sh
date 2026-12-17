@@ -31,7 +31,10 @@ BLOCKERS=0
 WARNINGS=0
 
 PYTHON_BIN=""
-for candidate in python3 /opt/py312/bin/python3.12 "${APP_ROOT}/venv/bin/python"; do
+# The virtualenv first: it is the interpreter the service actually runs
+# with, and on some hosts the system "python3" is far older than the
+# pinned dependencies accept.
+for candidate in "${APP_ROOT}/venv/bin/python" /opt/py312/bin/python3.12 python3.12 python3.11 python3; do
   if command -v "${candidate}" >/dev/null 2>&1; then
     PYTHON_BIN="${candidate}"
     break

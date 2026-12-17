@@ -24,9 +24,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...application.authorization import ResourceNotFoundError
+from ...application.events import record_audit, record_event
 from ...application.pagination import page_request
 from ...application.read_models import action_item_page
 from ...database import get_db
+from ...workspaces import meeting_visibility
 from ...models import ActionItem, Meeting, User
 from ..dependencies import current_user
 
@@ -108,14 +110,17 @@ def batch_update_action_items(
     )
     found = {item.id: item for item in rows}
 
+    # The tenant clause applies to administrators as well: an
+    # administrator of one workspace may not edit the action items of
+    # another one.
     visible_meeting_ids = set(
         db.scalars(
             select(Meeting.id).where(
                 Meeting.id.in_([item.meeting_id for item in rows] or [0]),
-                Meeting.owner_id == user.id,
+                meeting_visibility(user),
             )
         )
-    ) if user.role != "admin" else {item.meeting_id for item in rows}
+    )
 
     updated: list[int] = []
     skipped: list[dict[str, Any]] = []
@@ -134,6 +139,23 @@ def batch_update_action_items(
             item.needs_confirmation = False
         updated.append(item_id)
 
+    if updated:
+        record_event(
+            db,
+            "action_item.batch_updated",
+            aggregate_type="action_item",
+            aggregate_id=updated[0],
+            actor=user,
+            payload={"action_item_ids": updated, "skipped": len(skipped)},
+        )
+        record_audit(
+            db,
+            "action_item.update",
+            target_type="action_item",
+            target_id=updated[0],
+            actor=user,
+            detail={"ids": updated, "skipped": len(skipped)},
+        )
     db.commit()
     return {
         "updated": updated,

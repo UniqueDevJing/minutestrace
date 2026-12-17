@@ -18,7 +18,7 @@ async function login() {
   busy.value = true; error.value = ''
   try {
     const result = await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: username.value, password: password.value }) })
-    session.token = result.token
+    /* The server set the auth cookie; only the profile is kept here. */
     session.user = result.user
     toast.success(translate('登录成功'), result.user?.display_name || '')
     router.push('/')

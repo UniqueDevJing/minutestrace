@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { session } from './api'
+import { fetchProfile, session } from './api'
 import Login from './views/Login.vue'
 import Dashboard from './views/Dashboard.vue'
 import Meetings from './views/Meetings.vue'
@@ -37,9 +37,20 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-router.beforeEach(to => {
-  if (!to.meta.public && !session.token) return '/login'
-  if (to.path === '/login' && session.token) return '/'
+/* The credential lives in an httpOnly cookie, so the guard cannot ask
+   the storage whether we are logged in -- it asks the server.  The
+   profile in storage is only a cache of the answer. */
+router.beforeEach(async to => {
+  if (!to.meta.public) {
+    if (!session.loggedIn) {
+      const profile = await fetchProfile()
+      if (!profile) return '/login'
+      session.user = profile
+    }
+    return true
+  }
+  if (to.path === '/login' && session.loggedIn) return '/'
+  return true
 })
 
 export default router

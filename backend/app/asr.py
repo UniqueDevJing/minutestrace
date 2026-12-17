@@ -16,7 +16,9 @@ shape below is the contract they must return.
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
@@ -216,10 +218,90 @@ class WhisperXProvider(_UnverifiedLocalProvider):
     runtime_hint = "需部署 WhisperX（Whisper + wav2vec2 对齐 + pyannote 分离）并实现 transcribe 返回词级时间戳；"
 
 
+class BotCaptureAsrProvider:
+    """Per-speaker bot capture adapter: skips diarization, speaker confidence = 100%, words = []."""
+
+    name = "bot"
+    verified = True
+
+    def transcribe(
+        self,
+        db: Session,
+        asset: MeetingAsset,
+        offset_ms: int = 0,
+        asset_url: str | None = None,
+    ) -> list[dict[str, Any]]:
+        meta: dict[str, Any] = {}
+        if getattr(asset, "metadata_json", None):
+            try:
+                loaded = json.loads(asset.metadata_json)
+                if isinstance(loaded, dict):
+                    meta = loaded
+            except json.JSONDecodeError:
+                meta = {}
+
+        raw_tracks: Any = meta.get("tracks") or meta.get("segments")
+        if raw_tracks is None and getattr(asset, "storage_path", None):
+            path = Path(asset.storage_path)
+            if path.exists():
+                text_body = path.read_text(encoding="utf-8", errors="ignore").strip()
+                if text_body.startswith("[") or text_body.startswith("{"):
+                    try:
+                        parsed = json.loads(text_body)
+                        if isinstance(parsed, list):
+                            raw_tracks = parsed
+                        elif isinstance(parsed, dict):
+                            raw_tracks = parsed.get("tracks") or parsed.get("segments") or [parsed]
+                    except json.JSONDecodeError:
+                        raw_tracks = None
+                elif text_body and meta.get("speaker_name"):
+                    raw_tracks = [
+                        {
+                            "speaker_name": meta["speaker_name"],
+                            "speaker_label": meta.get("speaker_label") or meta["speaker_name"],
+                            "start_ms": int(meta.get("start_ms") or 0),
+                            "end_ms": int(meta.get("end_ms") or 0),
+                            "text": text_body,
+                        }
+                    ]
+
+        if not isinstance(raw_tracks, list) or not raw_tracks:
+            raise AsrProviderUnavailable("bot 采集适配器需要提供逐说话人音轨或分段数据（tracks/segments）")
+
+        segments: list[dict[str, Any]] = []
+        for idx, track in enumerate(raw_tracks):
+            if not isinstance(track, dict):
+                continue
+            text = str(track.get("text") or "").strip()
+            if not text:
+                continue
+            speaker_name = str(track.get("speaker_name") or track.get("speaker") or "").strip() or None
+            speaker_label = str(track.get("speaker_label") or speaker_name or f"speaker-{idx}").strip()
+            start_ms = int(track.get("start_ms") or 0) + offset_ms
+            end_ms = max(start_ms, int(track.get("end_ms") or start_ms) + offset_ms)
+            segments.append(
+                {
+                    "start_ms": start_ms,
+                    "end_ms": end_ms,
+                    "speaker_label": speaker_label,
+                    "speaker_name": speaker_name,
+                    "text": text,
+                    # Per-speaker bot streams carry no word-level timestamps; keep empty per policy.
+                    "words": [],
+                    # Platform-attributed speaker identity is authoritative (100%).
+                    "confidence": 1.0,
+                }
+            )
+        if not segments:
+            raise AsrProviderUnavailable("bot 采集适配器未解析出有效说话人文本分段")
+        return segments
+
+
 _PROVIDERS: dict[str, type] = {
     "dashscope": DashScopeAsrProvider,
     "funasr": FunAsrProvider,
     "whisperx": WhisperXProvider,
+    "bot": BotCaptureAsrProvider,
 }
 
 
@@ -227,14 +309,18 @@ def get_asr_provider(name: str | None = None) -> AsrProvider:
     key = (name or get_settings().asr_provider).lower()
     provider_type = _PROVIDERS.get(key)
     if provider_type is None:
-        raise AsrProviderUnavailable(f"未知 ASR Provider：{key}，只允许 dashscope/funasr/whisperx")
+        raise AsrProviderUnavailable(f"未知 ASR Provider：{key}，只允许 dashscope/funasr/whisperx/bot")
     return provider_type()
 
 
 def provider_catalog() -> list[dict[str, Any]]:
     """Operator-facing catalog; unverified adapters are labelled as such."""
+    statuses = {"dashscope": "default", "bot": "bot_per_speaker"}
     return [
-        {"name": provider.name, "verified": provider.verified,
-         "status": "default" if provider.name == "dashscope" else "skeleton_unverified"}
+        {
+            "name": provider.name,
+            "verified": provider.verified,
+            "status": statuses.get(provider.name, "skeleton_unverified"),
+        }
         for provider in (cls() for cls in _PROVIDERS.values())
     ]

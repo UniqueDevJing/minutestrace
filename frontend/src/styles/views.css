@@ -156,6 +156,48 @@
 }
 .pending-body small { color: var(--color-text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
+/* The conclusions a later meeting replaced.  The panel sits under the
+   "needs a human" list, because a conclusion that no longer holds is
+   just as much a thing to look at as one that is not approved yet. */
+.decision-panel {
+  margin-bottom: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.decision-list { list-style: none; margin: 0; padding: 0; }
+.decision-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-warning);
+  cursor: pointer;
+}
+.decision-row:last-child { border-bottom: 0; }
+.decision-row:hover { background: var(--color-surface-sunken); }
+.decision-row > div { min-width: 0; display: grid; gap: 3px; }
+.decision-row strong {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decision-row small { color: var(--color-text-muted); font-size: var(--text-sm); }
+.decision-date {
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--color-warning-subtle);
+  color: var(--color-warning-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
 .dashboard-filter {
   min-height: 58px;
   display: flex;
@@ -546,6 +588,17 @@
   background: var(--color-surface-sunken);
 }
 .minutes-item p { margin: 0; color: var(--color-text); }
+/* A decision a later meeting replaced: the warning sits under the
+   decision it belongs to, not in a list of its own. */
+.minutes-update {
+  margin-top: var(--space-2) !important;
+  padding: 8px 11px;
+  border-left: 3px solid var(--color-warning);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--color-warning-subtle);
+  color: var(--color-warning-strong) !important;
+  font-size: var(--text-sm);
+}
 .review-cta { background: var(--color-rail); border-color: var(--color-rail-border); color: var(--color-rail-text); }
 .review-cta h2 { color: var(--color-rail-text); }
 .review-cta p { color: var(--color-rail-text-muted); }
@@ -771,6 +824,8 @@
   .pending-panel-header { padding: var(--space-4); }
   .pending-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-4); }
   .pending-row .button { justify-self: start; }
+  .decision-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-4); }
+  .decision-row strong { white-space: normal; }
   .compare-item-pair { grid-template-columns: 1fr; gap: var(--space-3); }
   .dashboard-filter { gap: var(--space-3); padding: var(--space-3); flex-wrap: wrap; }
   .filter-spacer { display: none; }

@@ -100,7 +100,8 @@ def _clear_login_failures(request: Request, username: str) -> None:
 def _enforce_job_quota(db: Session, meeting: Meeting) -> None:
     """Bound billable work per meeting owner (active + daily jobs)."""
     owner_jobs = select(func.count(Job.id)).join(Meeting, Meeting.id == Job.meeting_id).where(
-        Meeting.owner_id == meeting.owner_id
+        Meeting.owner_id == meeting.owner_id,
+        Meeting.workspace_id == meeting.workspace_id,
     )
     if settings.max_active_jobs_per_owner > 0:
         active = db.scalar(owner_jobs.where(Job.status.in_(["queued", "running"]))) or 0

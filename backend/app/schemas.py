@@ -81,6 +81,10 @@ class KnowledgeAsk(BaseModel):
 
     question: str = Field(min_length=2, max_length=500)
     limit: int = Field(default=5, ge=1, le=20)
+    # Which retrieval channel answers the question.  The default is the
+    # one the installation is configured for; "bm25" is the lexical
+    # baseline the hybrid is measured against.
+    strategy: str = Field(default="", pattern="^(|auto|bm25|lexical|hybrid)$")
 
 
 class TopicItem(BaseModel):

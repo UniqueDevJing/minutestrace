@@ -26,13 +26,14 @@ from ..models import (
 )
 from ..utils import format_timestamp, iso, json_loads
 from .authorization import ResourceNotFoundError, find_visible_meeting
+from ..workspaces import meeting_visibility
 from .pagination import PageRequest, count_rows, page_envelope
 from .serializers import job_dict
 
 
 def visible_meetings(statement, user: User):
-    """Apply the same owner/admin boundary to collection endpoints."""
-    return statement if user.role == "admin" else statement.where(Meeting.owner_id == user.id)
+    """Apply the same tenant/owner boundary to collection endpoints."""
+    return statement.where(meeting_visibility(user))
 
 
 def center_status_expression():
@@ -63,9 +64,7 @@ def center_status_expression():
 
 def center_filters(user: User, query: str = "", status: str = "") -> list[Any]:
     """The filters of the meeting centre, expressed in SQL."""
-    filters: list[Any] = []
-    if user.role != "admin":
-        filters.append(Meeting.owner_id == user.id)
+    filters: list[Any] = [meeting_visibility(user)]
     if query.strip():
         filters.append(Meeting.title.like(f"%{query.strip()}%"))
     if status.strip():
@@ -204,8 +203,7 @@ def _action_item_statement(
         .join(MinutesVersion, MinutesVersion.id == ActionItem.minutes_version_id)
         .where(MinutesVersion.status == "approved")
     )
-    if user.role != "admin":
-        statement = statement.where(Meeting.owner_id == user.id)
+    statement = statement.where(meeting_visibility(user))
     if status_filter:
         statement = statement.where(ActionItem.status == status_filter)
     if meeting_id is not None:
@@ -215,6 +213,8 @@ def _action_item_statement(
     owner = (owner or "").strip()
     if owner == "me":
         statement = statement.where(ActionItem.owner_id == user.id)
+    # The tenant clause is applied above through the meeting join; the
+    # action items of another workspace are unreachable either way.
     elif owner:
         statement = statement.where(ActionItem.owner_name == owner)
     due = (due or "").strip()
@@ -429,18 +429,27 @@ def action_item_export_rows(
 
 
 def observability_payload(db: Session, user: User) -> dict[str, Any]:
-    if user.role == "admin":
-        jobs = list(db.scalars(select(Job).order_by(Job.created_at.desc()).limit(30)))
-        calls = list(db.scalars(select(AiCallLog).order_by(AiCallLog.created_at.desc()).limit(30)))
-        job_summary = select(Job)
-        call_summary = select(AiCallLog)
-    else:
-        job_query = select(Job).join(Meeting, Meeting.id == Job.meeting_id).where(Meeting.owner_id == user.id).order_by(Job.created_at.desc()).limit(30)
-        call_query = select(AiCallLog).join(Meeting, Meeting.id == AiCallLog.meeting_id).where(Meeting.owner_id == user.id).order_by(AiCallLog.created_at.desc()).limit(30)
-        jobs = list(db.scalars(job_query))
-        calls = list(db.scalars(call_query))
-        job_summary = select(Job).join(Meeting, Meeting.id == Job.meeting_id).where(Meeting.owner_id == user.id)
-        call_summary = select(AiCallLog).join(Meeting, Meeting.id == AiCallLog.meeting_id).where(Meeting.owner_id == user.id)
+    # The tenant clause is present for administrators as well: an
+    # administrator sees the jobs of their own workspace, never of
+    # another one.
+    job_query = (
+        select(Job)
+        .join(Meeting, Meeting.id == Job.meeting_id)
+        .where(meeting_visibility(user))
+        .order_by(Job.created_at.desc())
+        .limit(30)
+    )
+    call_query = (
+        select(AiCallLog)
+        .join(Meeting, Meeting.id == AiCallLog.meeting_id)
+        .where(meeting_visibility(user))
+        .order_by(AiCallLog.created_at.desc())
+        .limit(30)
+    )
+    jobs = list(db.scalars(job_query))
+    calls = list(db.scalars(call_query))
+    job_summary = select(Job).join(Meeting, Meeting.id == Job.meeting_id).where(meeting_visibility(user))
+    call_summary = select(AiCallLog).join(Meeting, Meeting.id == AiCallLog.meeting_id).where(meeting_visibility(user))
     by_purpose = {}
     for item in calls:
         bucket = by_purpose.setdefault(item.purpose, {"calls": 0, "success": 0, "tokens": 0, "duration_ms": 0})

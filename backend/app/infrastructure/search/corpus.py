@@ -26,24 +26,29 @@ from collections import Counter
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
 from ...models import (
     CorpusVersion,
+    DecisionLineage,
     EvidenceLink,
     Meeting,
     MinutesItem,
     MinutesVersion,
     SearchChunk,
     SearchPosting,
+    SearchVector,
     TranscriptSegment,
 )
 from ...observability.metrics import record_corpus_build
 from ...due_dates import resolve_due_date
 from ...owners import owner_user_map, resolve_owner_id
 from ...utils import PENDING_LABEL, format_timestamp, iso, json_loads
-from .tokenizer import tokenize
+from ..embedding import default_provider
+from .lineage import link_meeting_decisions
+from ..tokenizer import tokenize
+from .vectors import store_vectors
 
 #: Display label per minutes field.
 FIELD_LABELS = {
@@ -228,8 +233,44 @@ def prepare_items(
     return prepared
 
 
-def _purge(db: Session, meeting_id: int) -> None:
-    """Remove every derived row of one meeting (rebuild is idempotent)."""
+def _purge(db: Session, meeting_id: int, workspace_id: int) -> None:
+    """Remove every derived row of one meeting (rebuild is idempotent).
+
+    The decision lineage goes first: it points at the minutes items,
+    and a database with real foreign keys would refuse to delete an
+    item that is still referenced.  The rows that *point at* this
+    meeting's decisions are released first as well -- a decision that
+    was replaced here must not stay marked as replaced by a row that
+    no longer exists.
+
+    Every delete carries the tenant: the rows of one workspace are
+    never touched by the rebuild of another one, even if a meeting id
+    were reused.
+    """
+    stale = list(
+        db.scalars(
+            select(DecisionLineage.id).where(
+                DecisionLineage.workspace_id == workspace_id,
+                DecisionLineage.meeting_id == meeting_id,
+            )
+        )
+    )
+    if stale:
+        db.execute(
+            update(DecisionLineage)
+            .where(
+                DecisionLineage.workspace_id == workspace_id,
+                DecisionLineage.superseded_by_id.in_(stale),
+            )
+            .values(status="active", superseded_by_id=None)
+        )
+    db.execute(
+        delete(DecisionLineage).where(
+            DecisionLineage.workspace_id == workspace_id,
+            DecisionLineage.meeting_id == meeting_id,
+        )
+    )
+    db.execute(delete(SearchVector).where(SearchVector.meeting_id == meeting_id))
     db.execute(delete(SearchPosting).where(SearchPosting.meeting_id == meeting_id))
     db.execute(delete(SearchChunk).where(SearchChunk.meeting_id == meeting_id))
     db.execute(delete(EvidenceLink).where(EvidenceLink.meeting_id == meeting_id))
@@ -263,7 +304,11 @@ def rebuild_meeting_corpus(
         previous = db.scalar(
             select(CorpusVersion.corpus_version).where(CorpusVersion.meeting_id == meeting_id)
         )
-        _purge(db, meeting_id)
+        # The tenant is denormalised onto every derived row: the
+        # retrieval filter reads it straight out of the index instead of
+        # joining the meeting back for every candidate.
+        workspace_id = int(meeting.workspace_id or 1)
+        _purge(db, meeting_id, workspace_id)
         if version is None:
             if commit:
                 db.commit()
@@ -288,6 +333,7 @@ def rebuild_meeting_corpus(
 
         item_rows = [
             MinutesItem(
+                workspace_id=workspace_id,
                 meeting_id=meeting_id,
                 minutes_version_id=version.id,
                 field=entry.field,
@@ -314,12 +360,14 @@ def rebuild_meeting_corpus(
             for segment in entry.evidence:
                 link_rows.append(
                     {
+                        "workspace_id": workspace_id,
                         "meeting_id": meeting_id,
                         "minutes_item_id": row.id,
                         "segment_id": segment.id,
                     }
                 )
             chunk = SearchChunk(
+                workspace_id=workspace_id,
                 meeting_id=meeting_id,
                 owner_id=owner_id,
                 minutes_version_id=version.id,
@@ -343,6 +391,7 @@ def rebuild_meeting_corpus(
                     {
                         "term": term,
                         "chunk_id": chunk.id,
+                        "workspace_id": workspace_id,
                         "meeting_id": meeting_id,
                         "owner_id": owner_id,
                         "tf": frequency,
@@ -353,6 +402,7 @@ def rebuild_meeting_corpus(
             db.execute(insert(SearchPosting), posting_rows)
         db.add(
             CorpusVersion(
+                workspace_id=workspace_id,
                 meeting_id=meeting_id,
                 minutes_version_id=version.id,
                 corpus_version=(previous or 0) + 1,
@@ -360,6 +410,33 @@ def rebuild_meeting_corpus(
                 chunk_count=len(chunk_rows),
                 token_total=token_total,
             )
+        )
+        # The second retrieval channel: one vector per chunk, so that a
+        # question can also reach the document that is about the same
+        # thing without using the same words.
+        store_vectors(
+            db,
+            [
+                {
+                    "workspace_id": workspace_id,
+                    "meeting_id": meeting_id,
+                    "owner_id": owner_id,
+                    "minutes_item_id": row.id,
+                    "chunk_id": chunk.id,
+                    "document": entry.document,
+                }
+                for entry, row, chunk in zip(prepared, item_rows, chunk_rows)
+            ],
+            default_provider(),
+        )
+        # The decisions of this meeting are linked against the earlier
+        # ones, so that a conclusion a later meeting replaced can be
+        # marked as such instead of being quoted as current.
+        link_meeting_decisions(
+            db,
+            meeting_id,
+            workspace_id=workspace_id,
+            decided_on=anchor,
         )
         if commit:
             db.commit()

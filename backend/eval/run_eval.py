@@ -44,7 +44,11 @@ from typing import Any
 
 from sqlalchemy import select
 
-DEFAULT_TOP_K = (5, 10, 20)
+#: The cut-offs the recall is reported at.  1 is in the list because
+#: "was the right answer the very first one" is a question a reader
+#: asks first, and a metric that cannot answer it is a metric that
+#: hides its own failures.
+DEFAULT_TOP_K = (1, 5, 10, 20)
 
 
 @dataclass

@@ -40,7 +40,7 @@ EOF
 
 MYSQL_PWD="${DB_PASSWORD}" mysqldump \
   --host="${DB_HOST}" --port="${DB_PORT}" --user="${DB_USER}" \
-  --single-transaction --routines --triggers "${DB_NAME}" \
+  --single-transaction --routines --triggers --no-tablespaces "${DB_NAME}" \
   | gzip > "${BACKUP_DIR}/db-${STAMP}.sql.gz"
 
 if [[ -d "${UPLOAD_DIR}" ]]; then

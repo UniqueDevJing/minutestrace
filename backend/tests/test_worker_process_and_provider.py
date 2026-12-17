@@ -64,7 +64,7 @@ def test_failed_worker_rolls_back_partial_writes_and_exhausts_retries(client, au
         worker.process(job_id)
     with SessionLocal() as db:
         job=db.get(Job, job_id)
-        assert job.status == 'failed'
+        assert job.status == 'dead_letter'
         assert job.attempt == get_settings().job_max_attempts
         assert 'injected' in job.error
         assert db.get(Meeting, meeting_id).title == '事务恢复测试'

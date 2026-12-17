@@ -10,6 +10,7 @@ from .action_items import router as action_items_router
 from .admin import router as admin_router
 from .assistant import router as assistant_router
 from .assets import router as assets_router
+from .audit import router as audit_router
 from .auth import router as auth_router
 from .dashboard import router as dashboard_router
 from .exports import router as exports_router
@@ -34,6 +35,7 @@ ROUTERS = (
     exports_router,
     admin_router,
     assets_router,
+    audit_router,
 )
 
 __all__ = ["ROUTERS"]

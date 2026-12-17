@@ -21,6 +21,7 @@ from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.orm import Session
 
 from .read_models import center_status_expression
+from ..workspaces import meeting_visibility
 from ..models import (
     ActionItem,
     AgentRun,
@@ -85,8 +86,8 @@ def resolve_range(range_key: str | None) -> tuple[str, datetime | None]:
 
 
 def _scope(user: User):
-    """The ownership filter -- the same boundary every other read uses."""
-    return None if user.role == "admin" else Meeting.owner_id == user.id
+    """The visibility filter -- the same boundary every other read uses."""
+    return meeting_visibility(user)
 
 
 def _apply_scope(statement, user: User, scope):

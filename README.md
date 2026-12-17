@@ -184,16 +184,17 @@ npm run lhci             # Lighthouse 预算（LCP / TBT / CLS / 可访问性）
 ## 证据生成与 ASR/说话人审核（阶段 2–3）
 
 - **FRAME 事实层**：纪要由原子事实（`facts`，每条强制绑定 `segment_ids`）组装，不直接由原始转写生成；长会议按 `MINUTESTRACE_MINUTES_CHUNK_CHARS` 分块抽取（带重叠、不截断），无效/跨会议证据引用被确定性过滤并留痕，负责人/截止时间无证据支撑时强制「待确认」而非推断。转写内容以不可信数据围栏隔离，注入指令不能改写纪要结构；供应商返回经严格 Schema 校验（未知字段即失败）。置信度只用供应商真实返回值，未知为 `null`，不合成。`GET /meetings/{id}/evidence-metrics` 给出条目/片段/事实覆盖率等真实指标。
-- **ASR Provider 化**：`MINUTESTRACE_ASR_PROVIDER=dashscope|funasr|whisperx`（默认 dashscope 为已验证路径；funasr/whisperx 为本地适配器，未对真实部署验证，启用前须实测 CER/DER）。词级时间戳与片段置信度原样落库，无词级输出时为空，绝不按片段时长合成。
+- **ASR Provider 化**：`MINUTESTRACE_ASR_PROVIDER=dashscope|funasr|whisperx|bot`（默认 `dashscope` 为云端已验证路径；`bot` 为平台逐说话人音频采集适配器，跳过 diarization、说话人置信度固定 `1.0` 且词级时间戳留空；`funasr`/`whisperx` 为本地适配器骨架，未对真实部署验证）。词级时间戳与片段置信度原样落库，无词级输出时为空，绝不按片段时长合成。
 - **说话人审核**：批量改名/合并生成新转写版本（旧证据不失效）；`GET /meetings/{id}/review-queue` 按低置信度/未命名说话人排审核队列，`POST /meetings/{id}/speaker-suggestions` 给出待人工确认的命名建议，模型建议不自动生效。
 
 ## 跨会议证据问答与集成（阶段 4）
 
 - **只索引已批准**：`POST /knowledge/ask`、`GET /knowledge/search` 只检索调用者可见会议的**最新已批准**纪要版本；草稿/待确认修订、他人会议、已被新版取代的旧批准版、证据片段无法在本会议内解析的条目都不进入索引。
-- **强制引用、无证据拒答**：回答为抽取式（逐字引用已批准条目，不做 LLM 改写），每条结论带结构化引用（会议、纪要版本、说话人、时间戳、片段 ID、证据原文与哈希）；检索无命中时返回 `refused: true` 且引用为空，不猜测。检索为中文二元组 + 拉丁词的 BM25 词法检索——当前部署未配置向量供应商，不伪装语义搜索；后续接真实向量索引时只替换语料构建层，批准/引用契约不变。
+- **强制引用、无证据拒答**：回答为抽取式（逐字引用已批准条目，不做 LLM 改写），每条结论带结构化引用（会议、纪要版本、说话人、时间戳、片段 ID、证据原文与哈希）；检索无命中时返回 `refused: true` 且引用为空，不猜测。
+- **检索策略可显式指定**：`GET /knowledge/search?strategy=` 取 `auto`（默认）/ `lexical` / `hybrid` / `bm25`。`auto` 按嵌入提供者的**实际能力**分流——语义提供者跑「词法 + 向量」双通道融合（加权 RRF，k=60），离线提供者只跑「词法 + 重排」。返回的 `report` 里写明 `strategy` / `requested` / `channels` / `embedding_model`，所以「这次到底跑了哪些通道」在响应里可见，不用猜。`bm25` 只跑倒排索引，是评测对照的基线。
 - **导出带证据原文**：`GET /meetings/{id}/export?format=docx|pdf|md` 每条结论后附「证据原文｜说话人 时间戳 片段#ID：原文」，证据丢失时显式标注请人工复核；仍要求最新版本已批准。
 - **行动项导出**：`GET /action-items/export?format=csv|md|json&status=open|in_progress|done&meeting_id=&owner=&due=` 导出可见范围内的行动项及证据原文（CSV 带 UTF-8 BOM 并做公式注入转义），可供飞书/钉钉/邮件系统导入派单；本服务不直接外发，外部派单需另行配置凭据并确认。`owner` 接受 `me`（调用者自己的）或某个显示名，`due` 接受 `overdue` / `week` / `none`；导出物同时给出会议原话与解析出的日历日期（如 `周五前（2026-12-18）`）——原话是会议真正说的，日期是能直接写进日历的。
-- **MCP 工具接口**：`PYTHONPATH=backend MINUTESTRACE_MCP_TOKEN=<登录JWT> python -m app.mcp_server` 启动 stdio MCP 服务，只读工具 `search_approved_minutes` / `ask_approved_minutes` / `list_action_items` / `get_approved_minutes`，与 HTTP 相同的 JWT + 可见范围 + 已批准边界；无 Token 或 Token 失效时工具调用直接失败，不提供匿名模式。
+- **MCP 工具接口（官方 `mcp==2.3.0` SDK + Streamable HTTP）**：支持 `stdio`（`PYTHONPATH=backend MINUTESTRACE_MCP_TOKEN=<登录JWT> python -m app.mcp_server`）与 FastAPI 挂载的 Streamable HTTP（`/mcp/`，`Authorization: Bearer <jwt>`），提供 8 个工具：5 个只读工具（`search_approved_minutes` / `ask_approved_minutes` / `list_action_items` / `get_approved_minutes` / `list_meetings`）与 3 个受审计写工具（`create_meeting` / `update_action_item_status` / `approve_minutes_version`），全部复用 HTTP 租户隔离、可见范围、审批门禁与 `mt_domain_event` / `mt_audit_log` 审计流；无 Token 或 Token 失效时直接拒绝，不提供匿名模式。
 
 ## 护城河放大与协作能力（升级 Phase 4）
 
@@ -204,6 +205,15 @@ npm run lhci             # Lighthouse 预算（LCP / TBT / CLS / 可访问性）
 - **实时状态推送**：`/meeting-center/events-ticket` + `/events`、`/review-runs/{id}/events-ticket` + `/events`。`EventSource` 不能带 Authorization header，所以走一次性 JWT ticket；job 表作 outbox，只有签名（`id/status/progress/attempt/lease_owner`）变化的行才推送，前端按 job id 原地打补丁，不整页重渲染。
 - **命令面板（⌘K）**：全局跳转 + 会议远程搜索。搜索打的是**和会议列表同一个端点** `GET /meetings?query=&page_size=8`，不做第二套索引；180ms 防抖 + 请求令牌防竞态。
 - **界面本地化**：界面文案 100% 外置到 `src/locales/`（**553 条**）——中文目录是恒等映射，英文目录承载译文；顶栏一键切换，选择记忆在 `localStorage`；标签、状态、相对时间都在**读取时**解析，切换语言立即生效。
+
+## 多租户、审计、会话与混合检索（升级 Phase 5 · P5-1～P5-10）
+
+- **多租户隔离（`workspace_id`）**：`workspace_id` **反范式落到业务表**（`WorkspaceMixin`），不在每次读取时用 join 解析——检索索引用一次索引扫描回答「本租户能看哪些行」，join 会把租户边界塞回热路径。唯一权威判定在 `backend/app/workspaces.py`（不依赖 Web 框架，HTTP 层、MCP 服务、Worker 共用同一套边界）。规则是**租户边界优先于所有权边界**：管理员只是「本工作区内的管理员」，本产品**没有跨租户管理员**——存在一个，隔离就没了。
+- **领域事件 + 审计流**：`mt_domain_event`（发生了什么）与 `mt_audit_log`（谁做的、结果如何）分表落库。`GET /audit` 支持 `action` / `target_type` / `outcome` 过滤，`GET /events` 支持 `event_type` / `aggregate_type` / `aggregate_id` 过滤，均为 admin-only + 租户内可见。「谁在何时批准了哪条纪要」可查。
+- **会话表 + refresh 轮换 + 复用检测**：`mt_auth_session`。登出**真的结束会话**（撤销整个 token family），而不是等 JWT 自然过期。**已轮换过的 refresh token 再次出现 = 令牌被复制** → 立即撤销整个 family 并记 `refresh_reuse` 原因。`GET /auth/sessions` 列出活跃会话，`DELETE /auth/sessions/{id}` 精确撤销单个。
+- **令牌移出 localStorage + Cookie 认证**：凭证存 `mt_access` / `mt_refresh` 两个 **httpOnly** Cookie，JavaScript 读不到（依赖被注入脚本也偷不走）。`secure` 由 `public_base_url` 自动决定——HTTP 站点上标 Secure 等于永不发送，HTTPS 站点上不标等于明文传输；`sameSite=lax` 挡住跨站搭便车。命令行客户端与 MCP 服务不依赖 Cookie，改走请求体传令牌。
+- **决策谱系与时效（`mt_decision_lineage`）**：同一结论被后续会议修订时，答案会显式标注 `⚠ 该结论已被 YYYY-MM-DD 的会议更新为：……`——**看不到这条标注的人会照着一个已经不成立的结论行动**。链接判定要求「相似度 ≥ 0.6」**且**主体一致（同项目跨轮次算同一条，跨项目同话题不算），避免 A 项目的决策被 B 项目的决策取代。
+- **混合检索（向量 + RRF + 重排）**：`GET /knowledge/search` 与 `POST /knowledge/ask` 的检索链路是「倒排索引 + 可选向量通道 + 加权 RRF 融合（词法 1.0 / 向量 0.45，k=60）+ 乘性重排（新鲜度 + 决策时效）」。**重排是乘性因子不是加性奖励**：相关性是序、新鲜度是修饰，两者不同量纲，相加会让一条不相关但最新的内容盖过一条高度相关但稍旧的内容。向量通道是否参与由 `EmbeddingProvider.semantic` 标记决定——默认离线提供者（`local-hash-v1`）无语义能力（近义词余弦 ≈ 0），**默认策略 `auto` 因此只跑词法 + 重排**，不假装有语义搜索。详见 [`UPGRADE_PROGRESS.md`](UPGRADE_PROGRESS.md) 的 P5-6 章节（含四通道对照实测）。
 
 ## 工程门禁与健康检查（阶段 5）
 

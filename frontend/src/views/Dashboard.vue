@@ -15,6 +15,8 @@ import { toast } from '../design/toast'
 
 const router = useRouter()
 const data = ref<any>(null)
+/** The decisions of the workspace that a later meeting replaced. */
+const decisionUpdates = ref<any[]>([])
 const error = ref('')
 const loading = ref(false)
 const range = ref('30d')
@@ -60,8 +62,25 @@ const load = async () => {
   }
 }
 
+/**
+ * The decisions a later meeting replaced.
+ *
+ * A separate request on purpose: the panel answers a different question
+ * than the dashboard summary, and a failure of one must not empty the
+ * other.
+ */
+const loadDecisionUpdates = async () => {
+  try {
+    const payload = await api('/knowledge/decisions/updates?limit=8')
+    decisionUpdates.value = payload.updates || []
+  } catch {
+    decisionUpdates.value = []
+  }
+}
+
 onMounted(() => {
   void load()
+  void loadDecisionUpdates()
   // The "同步于" label has to keep counting, otherwise it silently lies
   // after the first minute.
   clockTimer = window.setInterval(() => { now.value = Date.now() }, 30000)
@@ -188,6 +207,34 @@ function openPending(row: any) {
           <button class="button compact" @click="openPending(row)">
             {{ $t('去处理') }}<ArrowUpRight :size="14"/>
           </button>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="decisionUpdates.length" class="decision-panel" :aria-label="$t('决策更新')">
+      <header class="pending-panel-header">
+        <div>
+          <span class="kicker">{{ $t('Decision currency') }}</span>
+          <h2>{{ $t('已被更新的结论') }}</h2>
+        </div>
+        <span class="pending-count">{{ decisionUpdates.length }}</span>
+      </header>
+      <ul class="decision-list">
+        <li
+          v-for="row in decisionUpdates"
+          :key="`${row.meeting_id}-${row.decided_on}-${row.decision_text}`"
+          class="decision-row"
+          role="button"
+          tabindex="0"
+          @click="router.push(`/meetings/${row.meeting_id}/minutes`)"
+          @keydown.enter="router.push(`/meetings/${row.meeting_id}/minutes`)"
+        >
+          <div>
+            <strong>{{ row.decision_text }}</strong>
+            <small>{{ $t('{p0} 的结论已被《{p1}》更新', { p0: row.decided_on, p1: row.replacement_meeting_title }) }}</small>
+          </div>
+          <span class="decision-date">{{ row.superseded_on }}</span>
+          <ArrowUpRight :size="16"/>
         </li>
       </ul>
     </section>

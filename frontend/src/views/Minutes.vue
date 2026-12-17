@@ -14,6 +14,9 @@ const id = Number(route.params.id)
 
 const meeting = ref<any>(null)
 const minutes = ref<any>(null)
+/** The decisions of this meeting that a later meeting replaced, keyed by
+ *  the wording of the original decision. */
+const decisionUpdates = ref<Record<string, any>>({})
 const busy = ref(false)
 const error = ref('')
 
@@ -25,6 +28,7 @@ async function load() {
     ])
     meeting.value = meetingData
     minutes.value = minutesData.current
+    decisionUpdates.value = minutesData.decision_updates || {}
   } catch (exception: any) {
     error.value = exception.message
   }
@@ -70,6 +74,12 @@ const evidenceById = computed<Map<number, any>>(() => new Map<number, any>((minu
 function evidencePreview(segmentId: number) {
   const segment = evidenceById.value.get(segmentId)
   return segment ? `${segment.speaker_name || segment.speaker_label}：${segment.text}` : translate('片段已不存在，请人工复核')
+}
+
+/** The update of this decision, if a later meeting replaced it. */
+function decisionUpdate(item: any) {
+  const text = String(item?.text || '').trim()
+  return text ? decisionUpdates.value[text] : undefined
 }
 
 onMounted(load)
@@ -126,6 +136,13 @@ onMounted(load)
             <p v-if="section.key === 'topics'"><strong>{{ item.title }}</strong><br>{{ item.summary }}</p>
             <p v-else>{{ item.text || item.title || item.summary }}</p>
             <p v-if="section.key === 'action_items'" style="font-size:12px;margin-top:7px">{{ $t('负责人 {p0} · 截止 {p1}', { p0:  item.owner || $t('待确认') , p1:  item.due || $t('待确认')  }) }}</p>
+            <p v-if="section.key === 'decisions' && decisionUpdate(item)" class="minutes-update">
+              {{ $t('⚠ 该决策已于 {p0} 被《{p1}》更新为：{p2}', {
+                p0: decisionUpdate(item).superseded_on,
+                p1: decisionUpdate(item).meeting_title,
+                p2: decisionUpdate(item).text,
+              }) }}
+            </p>
             <div class="evidence-links">
               <RouterLink
                 v-for="segmentId in item.evidence_segment_ids"
