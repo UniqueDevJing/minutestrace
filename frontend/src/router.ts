@@ -9,6 +9,7 @@ import Minutes from './views/Minutes.vue'
 import Review from './views/Review.vue'
 import Admin from './views/Admin.vue'
 import ModuleCenter from './views/ModuleCenter.vue'
+import MyActions from './views/MyActions.vue'
 
 const router = createRouter({
   history: createWebHistory('/minutestrace/'),
@@ -16,6 +17,7 @@ const router = createRouter({
     { path: '/login', component: Login, meta: { public: true } },
     { path: '/', component: Dashboard },
     { path: '/meetings', component: Meetings },
+    { path: '/actions', component: MyActions },
     { path: '/meetings/:id', component: Meeting },
     { path: '/meetings/:id/transcript', component: Transcript },
     { path: '/meetings/:id/minutes', component: Minutes },

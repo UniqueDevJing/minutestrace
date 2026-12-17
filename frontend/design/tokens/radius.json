@@ -1,0 +1,19 @@
+{
+  "$comment": "圆角与动效。动效统一走这两组令牌，prefers-reduced-motion 下由 base.css 统一降级。",
+  "radius": {
+    "sm": "6px",
+    "md": "9px",
+    "lg": "13px",
+    "xl": "20px",
+    "full": "999px"
+  },
+  "duration": {
+    "fast": "140ms",
+    "base": "220ms",
+    "slow": "420ms"
+  },
+  "ease": {
+    "out": "cubic-bezier(.22, 1, .36, 1)",
+    "in-out": "cubic-bezier(.4, 0, .2, 1)"
+  }
+}

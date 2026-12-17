@@ -1,0 +1,327 @@
+/*
+ * Layout layer.
+ *
+ * The application frame, the side rail, the top bar, the page area and the
+ * grid utilities.  Every selector in this file is defined exactly once --
+ * the previous stylesheet carried three generations of drafts stacked on top
+ * of each other, and later pages inherited whichever rule happened to win.
+ */
+
+.app-frame {
+  min-height: 100vh;
+  color: var(--color-text);
+  background:
+    radial-gradient(1100px 460px at 88% -10%, color-mix(in srgb, var(--color-accent) 9%, transparent), transparent 62%),
+    var(--color-bg);
+}
+
+/* --- side rail ------------------------------------------------------- */
+
+.side-rail {
+  position: fixed;
+  z-index: 40;
+  inset: 0 auto 0 0;
+  width: var(--layout-rail-width);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6) var(--space-4) var(--space-5);
+  background: var(--color-rail);
+  border-right: 1px solid var(--color-rail-border);
+  color: var(--color-rail-text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px var(--space-8);
+  color: var(--color-rail-text);
+}
+.brand-copy { display: grid; gap: 3px; }
+.brand-copy strong { font-size: var(--text-xl); font-weight: var(--weight-bold); letter-spacing: -.045em; }
+.brand-copy small { color: var(--color-rail-text-muted); font-size: var(--text-xs); letter-spacing: var(--tracking-wide); }
+.brand-mark {
+  width: 30px;
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: var(--color-rail-active);
+}
+.brand-mark i { background: var(--color-surface); border-radius: 2.5px; }
+.brand-mark i:nth-child(2),
+.brand-mark i:nth-child(3) { background: color-mix(in srgb, var(--color-surface) 55%, var(--color-rail)); }
+
+.rail-caption {
+  padding: 0 12px;
+  margin: var(--space-5) 0 var(--space-2);
+  color: var(--color-rail-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+.rail-nav { display: grid; gap: 4px; }
+.rail-nav a {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  color: var(--color-rail-text-muted);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.rail-nav a:hover {
+  background: color-mix(in srgb, var(--color-rail-text) 8%, transparent);
+  color: var(--color-rail-text);
+}
+.rail-nav a.router-link-active {
+  background: color-mix(in srgb, var(--color-rail-active) 20%, transparent);
+  color: var(--color-rail-text);
+  box-shadow: inset 3px 0 var(--color-rail-active);
+}
+.rail-nav a svg { flex: none; }
+
+.rail-spacer { flex: 1; min-height: var(--space-6); }
+.rail-support {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: var(--space-4);
+  padding: 0 12px;
+  border: 1px solid var(--color-rail-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-rail-text-muted);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.rail-support:hover {
+  background: color-mix(in srgb, var(--color-rail-text) 7%, transparent);
+  color: var(--color-rail-text);
+}
+.rail-user {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-rail-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--color-rail-text);
+  text-align: left;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rail-user:hover { background: color-mix(in srgb, var(--color-rail-text) 7%, transparent); }
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--color-rail-active);
+  color: var(--color-on-primary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+.rail-user-copy { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.rail-user-copy strong {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-user-copy small { color: var(--color-rail-text-muted); font-size: var(--text-xs); }
+
+/* --- main column ----------------------------------------------------- */
+
+.shell-main {
+  min-width: 0;
+  width: calc(100% - var(--layout-rail-width));
+  margin-left: var(--layout-rail-width);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.topbar {
+  position: sticky;
+  z-index: 30;
+  top: 0;
+  height: var(--layout-topbar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 0 var(--space-8);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+/* The only blurred surface in the product -- it is the one place where
+   content scrolls under a translucent bar. */
+@supports (backdrop-filter: blur(1px)) {
+  @media (min-width: 761px) {
+    .topbar {
+      background: color-mix(in srgb, var(--color-surface) 86%, transparent);
+      backdrop-filter: blur(18px) saturate(130%);
+    }
+  }
+}
+
+.breadcrumb { display: flex; align-items: center; gap: 10px; color: var(--color-text-muted); font-size: var(--text-md); }
+.breadcrumb b { color: var(--color-border-strong); font-weight: var(--weight-regular); }
+.breadcrumb strong { color: var(--color-text); font-weight: var(--weight-semibold); }
+
+.top-actions { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
+
+.search-pill {
+  min-width: 184px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.search-pill:hover { border-color: var(--color-border-strong); color: var(--color-text-secondary); }
+.search-pill kbd {
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.mobile-menu { display: none; }
+
+.page-wrap {
+  width: min(var(--layout-content-max), calc(100% - 64px));
+  margin: 0 auto;
+  padding: var(--space-9) 0 var(--space-11);
+  flex: 1;
+  /*
+   * The content area is at least a screen tall, so the footer never sits at
+   * the bottom of the first viewport.  Otherwise it is visible while the
+   * page is short and pushed out of sight as soon as the content arrives --
+   * and a footer that moves is a layout shift, which the vitals budget
+   * measures as the page being unstable.
+   */
+  min-height: 100vh;
+}
+
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-8);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.app-footer i {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin: 0 7px;
+  vertical-align: middle;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+/* --- grid and page heading utilities --------------------------------- */
+
+.grid { display: grid; gap: var(--space-5); }
+.grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+.page-heading h1 { max-width: 900px; }
+.page-heading p { max-width: 640px; margin: 0; }
+
+.detail-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-6);
+  align-items: end;
+  margin-bottom: var(--space-8);
+}
+.detail-head h1 { max-width: 900px; }
+.detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+
+/* --- responsive ------------------------------------------------------ */
+
+@media (max-width: 1180px) {
+  .grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-wrap { width: min(100% - 40px, 1180px); }
+}
+
+@media (max-width: 1080px) {
+  .side-rail { width: 238px; }
+  .shell-main { width: calc(100% - 238px); margin-left: 238px; }
+}
+
+@media (max-width: 760px) {
+  .side-rail {
+    width: 264px;
+    transform: translateX(-100%);
+    box-shadow: var(--shadow-lg);
+    transition: transform var(--duration-base) var(--ease-out);
+  }
+  .side-rail.open { transform: none; }
+  .shell-main { width: 100%; margin-left: 0; }
+  .topbar { height: 64px; padding: 0 var(--space-4); gap: var(--space-3); }
+  .mobile-menu { display: inline-grid; }
+  .page-wrap { width: calc(100% - 32px); padding: var(--space-7) 0 var(--space-9); }
+  .page-heading,
+  .detail-head { display: block; }
+  .page-heading h1 { font-size: var(--text-3xl); }
+  .detail-actions { justify-content: flex-start; margin-top: var(--space-5); }
+  .grid.two,
+  .grid.three,
+  .grid.four { grid-template-columns: 1fr; }
+  .app-footer { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .search-pill { min-width: 40px; width: 40px; justify-content: center; padding: 0; }
+  /* The label stays in the accessibility tree even though the button
+     collapses to an icon: removing it from the DOM would leave the button
+     without a name. */
+  .search-pill span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .search-pill kbd { display: none; }
+}

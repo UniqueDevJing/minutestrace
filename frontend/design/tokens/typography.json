@@ -1,0 +1,34 @@
+{
+  "$comment": "排版令牌。字体本地自托管（@fontsource-variable），中文回退到系统中文字体，不产生跨域请求。",
+  "font": {
+    "sans": "'Inter Variable', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif",
+    "mono": "'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, monospace"
+  },
+  "size": {
+    "xs": "11px",
+    "sm": "12px",
+    "md": "13px",
+    "lg": "15px",
+    "xl": "17px",
+    "2xl": "21px",
+    "3xl": "28px",
+    "4xl": "38px"
+  },
+  "leading": {
+    "tight": "1.12",
+    "normal": "1.5",
+    "relaxed": "1.72"
+  },
+  "weight": {
+    "regular": "400",
+    "medium": "500",
+    "semibold": "600",
+    "bold": "700"
+  },
+  "tracking": {
+    "tight": "-.035em",
+    "normal": "0",
+    "wide": ".06em",
+    "caps": ".11em"
+  }
+}

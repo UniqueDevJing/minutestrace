@@ -9,7 +9,7 @@ test('login and evidence workspace are usable', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('login.png'), fullPage: true })
   await page.getByRole('button', { name: /进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
-  await expect(page.getByRole('heading', { name: /团队会议与行动项/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /待核验的结论/ })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true })
   if (testInfo.project.name.includes('mobile')) await page.getByRole('button', { name: '打开菜单' }).click()
   await page.getByRole('link', { name: '会议管理' }).click()
