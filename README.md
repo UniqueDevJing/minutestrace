@@ -212,11 +212,48 @@ npm run lhci             # Lighthouse 预算（LCP / TBT / CLS / 可访问性）
 - **健康检查**：Worker 每心跳周期写 `mt_worker_heartbeat`（独立线程，长任务不误报）。`GET /health` 为存活+数据库检查（DB 不通返回 503，Worker 状态在响应体 `worker: ok|stale|unknown` 中报告，本地无 Worker 开发/E2E 不受影响）；`GET /health/ready` 为就绪门禁，DB 正常且 Worker 心跳在 `MINUTESTRACE_WORKER_HEALTH_STALE_SECONDS`（默认 120 秒）内才返回 200。部署脚本与生产 workflow 均以 `/health/ready` 为激活门禁，Worker 死亡会触发部署失败/回滚，而不是 API 绿灯下任务无限排队。
 - **文档单一现状源**：功能与运维现状以本 README 为准；`openapi.yaml` 为接口契约；历史报告（`QUALITY_GATE_REPORT.md` 等）只作当时记录，结论已被后续阶段取代时以 README 与代码为准。
 
-## GitHub 自动部署
+## 生产部署
 
-`.github/workflows/deploy-production.yml` 会在 `main` 分支推送后执行后端测试、前端构建，并通过 SSH 发布到 `/opt/minutestrace`。发布前保留当前 `current` 与 `web` 软链接，安装脚本或健康检查失败时恢复上一版本。
+自动触发已停用：`.github/workflows/deploy-production.yml` 只保留 `workflow_dispatch` 手动触发，`main` 推送不再自动发布（生产已迁移到新主机，旧主机的自动部署链路随之退役）。仓库内该工作流的 `production` Environment 密钥仍指向已停用的旧主机，**手动触发前必须先把 `PROD_HOST` / `PROD_PORT` / `PROD_USER` / `PROD_SSH_PRIVATE_KEY` / `PROD_KNOWN_HOSTS` / `PROD_APP_DIR` 改成新主机**，否则会在 `scp` 阶段超时。
 
-仓库的 `production` Environment 需要配置 `PROD_HOST`、`PROD_PORT`、`PROD_USER`、`PROD_SSH_PRIVATE_KEY`、`PROD_KNOWN_HOSTS` 和 `PROD_APP_DIR`。生产服务就绪检查为 `http://127.0.0.1:18119/health/ready`（DB + Worker 心跳），外部存活入口为 `/minutestrace/api/health`。
+当前生产主机为 `182.92.240.104`（对外入口 `/minutestrace/`）。发布链路：本地构建发布包 → 上传 → 服务器自检与备份 → 安装脚本切换软链接 → `/health/ready` 门禁 → 失败自动回滚。
+
+### 上线前自检（服务器上执行）
+
+```bash
+bash /tmp/preflight.sh --backup
+```
+
+`deploy/preflight.sh` 读取 `/opt/minutestrace/minutestrace.env`，逐项校验管理员口令强度、JWT 长度、公开地址、存储目录、数据库连通性，**任何阻塞项都会让部署在切换版本之前中止**；`--repair` 只补齐能安全补齐的项（生成独立管理员口令、把公开地址改回当前入口），不会打印任何凭据。
+
+### 一键发布（本地执行）
+
+```bash
+REV=$(git rev-parse HEAD)
+npm --prefix frontend ci
+npm --prefix frontend run build
+tar --exclude='.git' --exclude='frontend/node_modules' --exclude='frontend/dist' \
+    --exclude='backend/tests' --exclude='frontend/test-results' --exclude='frontend/playwright-report' \
+    -czf minutestrace-source.tgz backend deploy openapi.yaml README.md
+tar -czf minutestrace-web.tgz -C frontend/dist .
+scp minutestrace-source.tgz root@182.92.240.104:/tmp/minutestrace-source-${REV}.tar.gz
+scp minutestrace-web.tgz   root@182.92.240.104:/tmp/minutestrace-web-${REV}.tar.gz
+scp deploy/install-server.sh deploy/preflight.sh root@182.92.240.104:/tmp/
+ssh root@182.92.240.104 "bash /tmp/preflight.sh --backup"
+ssh root@182.92.240.104 "bash /tmp/install-server.sh ${REV}"
+```
+
+### 回滚
+
+```bash
+ssh root@182.92.240.104 "ln -sfn /opt/minutestrace/releases/<上一版本> /opt/minutestrace/current && \
+  ln -sfn /opt/minutestrace/web-releases/<上一版本> /opt/minutestrace/web && \
+  systemctl restart minutestrace-api minutestrace-worker && nginx -t && systemctl reload nginx"
+```
+
+数据库迁移在启动时自动执行（`backend/app/database.py` 的 `apply_migrations`，当前 `SCHEMA_VERSION=4`）：只做加列、加索引与一次数据订正，不删列不删表，因此回滚到旧版本后旧代码仍可正常启动。
+
+生产服务就绪检查为 `http://127.0.0.1:18119/health/ready`（DB + Worker 心跳），外部存活入口为 `/minutestrace/api/health`。
 
 ## 验证命令
 

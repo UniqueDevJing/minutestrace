@@ -7,6 +7,12 @@ WEB_ARCHIVE="/tmp/minutestrace-web-${REVISION}.tar.gz"
 APP_ROOT="/opt/minutestrace"
 RELEASE_DIR="${APP_ROOT}/releases/${REVISION}"
 WEB_RELEASE_DIR="${APP_ROOT}/web-releases/${REVISION}"
+# The public entry point of this deployment.  Signed asset URLs are built
+# from it (the worker hands them to the model and speech providers), so it
+# has to point at the host that actually serves the app.  Overridable for a
+# different deployment; the previous default pointed at a retired server,
+# which made every provider fetch fail on the current host.
+PUBLIC_BASE_URL="${MINUTESTRACE_PUBLIC_BASE_URL:-http://182.92.240.104/minutestrace/api}"
 
 test -f "${SOURCE_ARCHIVE}"
 test -f "${WEB_ARCHIVE}"
@@ -39,7 +45,7 @@ SQL
     printf 'MINUTESTRACE_DATABASE_URL=mysql+pymysql://minutestrace:%s@127.0.0.1:3306/minutestrace?charset=utf8mb4\n' "${DB_PASSWORD}"
     printf 'MINUTESTRACE_JWT_SECRET=%s\n' "${JWT_SECRET}"
     printf '%s\n' 'MINUTESTRACE_STORAGE_DIR=/opt/minutestrace/data/uploads'
-    printf '%s\n' 'MINUTESTRACE_PUBLIC_BASE_URL=http://114.215.186.113/minutestrace/api'
+    printf 'MINUTESTRACE_PUBLIC_BASE_URL=%s\n' "${PUBLIC_BASE_URL}"
     printf 'MINUTESTRACE_LLM_API_KEY=%s\n' "${LLM_KEY}"
     printf '%s\n' 'MINUTESTRACE_LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1'
     printf '%s\n' 'MINUTESTRACE_LLM_MODEL=qwen-plus'
@@ -58,6 +64,12 @@ SQL
     printf '%s\n' 'MINUTESTRACE_WORKER_STALE_SECONDS=180'
   } > "${APP_ROOT}/minutestrace.env"
 fi
+
+# Fail before touching the running release.  The production service is
+# fail-closed: a missing administrator password, an unreachable database or
+# a stale public base URL must stop the deploy instead of replacing a
+# healthy version with one that refuses to boot.
+bash "${RELEASE_DIR}/deploy/preflight.sh" --repair
 
 ln -sfn "${RELEASE_DIR}" "${APP_ROOT}/current"
 ln -sfn "${WEB_RELEASE_DIR}" "${APP_ROOT}/web"

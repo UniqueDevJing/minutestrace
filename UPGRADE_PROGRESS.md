@@ -642,6 +642,62 @@ job 表作 outbox，400ms 轮询 + 签名比对 `(id, status, progress, attempt,
 
 ---
 
+## 生产部署状态核查与部署链路修复（2026-12-17）
+
+Phase 4 合并后（PR #10–#13）**没有出现任何生产部署记录**，逐层核查后的结论是：
+这不是流水线漏跑，而是**自动部署早已停用、且旧链路已经失效**，同时生产环境仍在跑升级前的版本。
+
+### 核查结论
+
+| 核查项 | 事实 | 证据 |
+|---|---|---|
+| 为何没有部署记录 | `deploy-production.yml` 自 `863952b`（2026-12-15）起只保留 `workflow_dispatch`，`main` 推送不再触发 | 工作流头部注释「手动部署：生产已迁移至 CareNexus 服务器手动部署」 |
+| 生产跑的是哪个版本 | **升级前的旧版本**（Phase 3/4 未上线） | 生产前端产物 `assets/index-BzI4opdB.js` 中 `待核验清单` / `Needs a human` / `命令面板` / i18n 目录全部 0 命中；`/minutestrace/api/action-items` 返回 404 |
+| 生产是否健康 | 健康 | `/minutestrace/api/health` → `{"status":"ok","database":"ok","worker":"ok","ready":true}`，`/health/ready` → 200 |
+| 自动部署链路是否可用 | **不可用** | 历史 6 次运行全部失败在 `scp/ssh` 阶段：`ssh: connect to host *** port ***: Connection timed out`（密钥仍指向已停用的旧主机 114.215.186.113） |
+| 本地能否直接发布 | **不能** | 工作区唯一私钥 `id_ed25519_dsh_ecs` 属旧主机；对新主机 `root@182.92.240.104` 认证被拒（`Permission denied (publickey)`），22 端口可达 |
+
+### 顺带挖出的两个真实缺陷（已修）
+
+1. **`deploy/install-server.sh` 写死了已停用主机的公开地址**：
+   `MINUTESTRACE_PUBLIC_BASE_URL=http://114.215.186.113/minutestrace/api`。
+   该值是**签名资源链接的基准**（`backend/app/worker.py` 用它拼给模型/语音供应商的音频地址），
+   在新主机上安装会产出指向空壳主机的链接——转写与多模态调用会静默失败。
+   改为可覆盖变量，默认指向当前入口 `http://182.92.240.104/minutestrace/api`。
+
+2. **没有上线前自检**：新版本是 fail-closed 的，管理员口令缺失要等到服务启动失败才暴露；
+   而旧安装脚本只在 env 文件不存在时才写，存量服务器永远不会被补齐。
+
+### 修复内容
+
+| 文件 | 改动 |
+|---|---|
+| `deploy/preflight.sh`（新增） | 上线前自检：管理员口令强度、JWT 长度、公开地址、模型密钥、存储目录、数据库连通性；`--repair` 只补齐安全可补项且**不打印任何凭据**；`--backup` 先做一次 MySQL + 上传目录备份；**任一阻塞项在切换版本之前中止部署** |
+| `deploy/install-server.sh` | 公开地址改为可覆盖变量并在切换软链接**之前**调用 `preflight.sh --repair` |
+| `deploy/production.env.example` | 公开地址同步为当前入口，并注明它是签名资源链接的基准 |
+| `README.md` | 「GitHub 自动部署」改为实况的「生产部署」：说明自动触发已停用、Environment 密钥需指向新主机、给出自检 / 发布 / 回滚三段可直接执行的命令 |
+
+### 数据库迁移与回滚安全
+
+`backend/app/database.py` 的 `apply_migrations`（`SCHEMA_VERSION=4`）只做**加列、加索引**与一次数据订正
+（清「待确认」哨兵、回填倒排索引的 `owner_id` / `doc_len`），**不删列不删表**；
+因此回滚到旧版本时旧代码仍可正常启动，无需逆向迁移。
+
+### 自检脚本实测
+
+```
+PASS  environment file present
+FAIL  MINUTESTRACE_ADMIN_PASSWORD must be an independent value of at least 16 characters; run with --repair to generate one
+WARN  MINUTESTRACE_PUBLIC_BASE_URL is http://114.215.186.113/minutestrace/api but the public entry point is http://182.92.240.104/minutestrace/api
+FIX   generated a new independent administrator password (not printed)
+FIX   MINUTESTRACE_PUBLIC_BASE_URL http://114.215.186.113/minutestrace/api -> http://182.92.240.104/minutestrace/api
+result : NOT READY TO DEPLOY   →   READY TO DEPLOY
+```
+
+（修复后复核：管理员口令 48 位十六进制、与演示口令不同、脚本输出中不出现；旧 IP 零残留。）
+
+---
+
 ## 阶段总览
 
 | Phase | 内容 | 状态 |
