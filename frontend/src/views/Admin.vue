@@ -71,9 +71,10 @@ async function addDepartment() {
 
 async function addEmployee() {
   try {
+    const createdUsername = newEmployee.username
     await api('/admin/employees', { method: 'POST', body: JSON.stringify({ ...newEmployee, department_id: newEmployee.department_id ? Number(newEmployee.department_id) : null }) })
     Object.assign(newEmployee, { username: '', display_name: '', password: '', role: 'employee', department_id: '', title: '' })
-    toast.success(translate('员工账号已创建'), newEmployee.username)
+    toast.success(translate('员工账号已创建'), createdUsername)
     await load()
   } catch (reason: any) {
     error.value = reason.message

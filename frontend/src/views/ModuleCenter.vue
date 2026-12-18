@@ -309,14 +309,20 @@ const stream = useJobStream((jobs) => {
   if (touched) items.value = [...items.value]
 })
 
+const needsJobStream = (m: string) => m === 'transcription' || m === 'observability'
+
 watch([mode, query, status], () => {
   page.value = 1
   void load()
 })
+watch(mode, (m) => {
+  if (needsJobStream(m)) void stream.connect()
+  else stream.stop()
+})
 watch(page, load)
 onMounted(() => {
   void load()
-  void stream.connect()
+  if (needsJobStream(mode.value)) void stream.connect()
 })
 onUnmounted(() => stream.stop())
 

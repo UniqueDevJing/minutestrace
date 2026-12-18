@@ -129,6 +129,15 @@ const bulkActions = computed<BulkAction<any>[]>(() => [
   { label: translate('标记为待处理'), run: (rows) => applyBulk('open', rows) },
 ])
 
+let queryTimer: number
+watch(query, () => {
+  window.clearTimeout(queryTimer)
+  queryTimer = window.setTimeout(() => {
+    page.value = 1
+    void load()
+  }, 250)
+})
+
 watch([status, owner, due], () => {
   page.value = 1
   void load()

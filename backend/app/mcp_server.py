@@ -28,8 +28,8 @@ from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import AnyHttpUrl
-from sqlalchemy import func, select
+from pydantic import AnyHttpUrl, ValidationError
+from sqlalchemy import func, select, update
 
 from .application.authorization import find_visible_meeting, find_visible_run
 from .application.events import record_audit, record_event
@@ -38,11 +38,13 @@ from .config import get_settings
 from .database import SessionLocal, init_db
 from .due_dates import resolve_due_date
 from .owners import owner_user_map, resolve_owner_id
+from .agent_graph import rule_issues
+from .schemas import MinutesContent
 
 PENDING_LABEL = "待确认"
 from .infrastructure.search.corpus import rebuild_meeting_corpus
 from .knowledge import ask_approved, citation_dict, search_approved
-from .models import ActionItem, Meeting, MinutesVersion, TranscriptSegment, User
+from .models import ActionItem, AgentRun, Meeting, MinutesVersion, TranscriptSegment, User
 from .utils import json_dumps, json_loads
 from .workspaces import meeting_visibility
 
@@ -419,17 +421,70 @@ def call_tool(name: str, arguments: dict[str, Any], token_override: str | None =
             run = find_visible_run(db, run_id, user)
             if run is None:
                 raise ToolError("审校运行不存在或无权操作")
-            if run.status != "waiting_human":
-                raise ToolError("当前审校状态不允许批准（仅 waiting_human 可批准）")
+            latest_id = db.scalar(
+                select(MinutesVersion.id)
+                .where(MinutesVersion.meeting_id == run.meeting_id)
+                .order_by(MinutesVersion.version.desc())
+                .limit(1)
+            )
             source = db.get(MinutesVersion, run.minutes_version_id)
             if not source:
                 raise ToolError("审校对应的纪要版本不存在")
+            if latest_id != run.minutes_version_id or source.status == "approved":
+                raise ToolError("审校基于陈旧版本，已有更新纪要，请重新发起审校")
+            if run.status != "waiting_human":
+                raise ToolError("当前审校状态不允许批准（仅 waiting_human 可批准）")
             content = json_loads(run.revised_json, {}) or json_loads(source.content_json, {})
             if not content:
                 raise ToolError("没有可发布的纪要内容")
-            run.status = "approved"
-            run.human_decision = "approve"
-            run.decision_comment = "Approved via MCP"
+            try:
+                MinutesContent.model_validate(
+                    {key: value for key, value in content.items() if not key.startswith("_")}
+                )
+            except ValidationError as exc:
+                raise ToolError("候选修订不符合纪要 Schema，请先修订并重新确认") from exc
+            all_segments = list(
+                db.scalars(
+                    select(TranscriptSegment).where(TranscriptSegment.meeting_id == run.meeting_id)
+                )
+            )
+            segment_ids = {segment.id for segment in all_segments}
+            transcript_rows = [
+                {
+                    "id": segment.id,
+                    "speaker": segment.speaker_name or segment.speaker_label,
+                    "speaker_name": segment.speaker_name,
+                    "text": segment.text,
+                }
+                for segment in all_segments
+            ]
+            blocking_issues = [
+                issue
+                for issue in rule_issues(content, segment_ids, transcript_rows)
+                if issue.get("severity") == "high"
+            ]
+            stored_high = [
+                i
+                for i in json_loads(run.issues_json, [])
+                if isinstance(i, dict) and i.get("severity") == "high" and i.get("field") != "_model_review"
+            ]
+            if blocking_issues or stored_high:
+                raise ToolError("候选修订仍含高风险问题，请先修订并重新确认")
+            claimed = db.execute(
+                update(AgentRun)
+                .where(
+                    AgentRun.id == run_id,
+                    AgentRun.status == "waiting_human",
+                    AgentRun.version == run.version,
+                )
+                .values(status="approved", decision_reason="Approved via MCP", version=run.version + 1)
+            )
+            if claimed.rowcount != 1:
+                raise ToolError("审校状态已被其他操作更新")
+            db.refresh(run)
+            db.execute(
+                select(Meeting.id).where(Meeting.id == run.meeting_id).with_for_update()
+            ).scalar_one()
             next_version = (
                 db.scalar(
                     select(func.max(MinutesVersion.version)).where(
