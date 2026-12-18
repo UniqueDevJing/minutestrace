@@ -566,4 +566,6 @@ export const en: Record<string, string> = {
   '源说话人': 'Source speaker',
   '目标说话人': 'Target speaker',
   '确认合并': 'Merge',
+  '死信队列': 'Dead-letter queue',
+  '安全审计日志': 'Security audit log',
 }
