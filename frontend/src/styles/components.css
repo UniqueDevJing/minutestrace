@@ -110,17 +110,74 @@
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
-  gap: var(--space-4);
-  min-height: 118px;
+  gap: var(--space-3);
+  min-height: 82px;
+  padding: 14px 16px;
 }
-.stat-card > div { display: grid; gap: 4px; }
+.stat-card > div { display: grid; gap: 2px; }
 .stat-card strong {
-  font-size: 42px;
-  font-weight: var(--weight-bold);
-  line-height: 1;
-  letter-spacing: -.05em;
+  font-size: 28px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.1;
+  letter-spacing: -.03em;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.command-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+.command-tab {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+.command-tab.active {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border);
   color: var(--color-text);
 }
+.command-ask-body {
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.command-ask-answer {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text);
+}
+.command-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.command-cite-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-raised);
+  color: var(--color-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.command-cite-pill:hover { border-color: var(--color-primary); }
 
 /* --- badges and tags ------------------------------------------------- */
 
