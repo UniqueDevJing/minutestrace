@@ -559,4 +559,9 @@ export const en: Record<string, string> = {
   '－ 删除：{p0}': '− removed: {p0}',
   '登录': 'Sign in',
   '显示或隐藏密码': 'Show or hide password',
+  '搜索与导航': 'Search & Jump',
+  '跨已批准纪要提问，按回车检索…': 'Ask across approved minutes, press Enter…',
+  '正在检索已批准纪要…': 'Searching approved minutes…',
+  '输入问题后按回车，仅基于已批准纪要作答': 'Press Enter to ask across approved minutes only',
+  '↵ 提问': '↵ Ask',
 }
