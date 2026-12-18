@@ -81,7 +81,7 @@ test('the stored theme is already applied on the first painted frame', async ({ 
 
 test('switching the theme repaints without a reload', async ({ page }) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
   await expect(page.getByRole('heading', { name: /待核验的结论/ })).toBeVisible()
 
@@ -102,7 +102,7 @@ test('switching the theme repaints without a reload', async ({ page }) => {
 
 test('the dark theme leaves no light surface behind', async ({ page }) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
   await expect(page.getByRole('heading', { name: /待核验的结论/ })).toBeVisible()
 
