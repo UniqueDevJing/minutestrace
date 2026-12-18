@@ -12,7 +12,7 @@ import { expect, test } from '@playwright/test'
 
 test('the command palette finds a meeting and opens it', async ({ page }) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
 
   await page.keyboard.press('Control+k')
@@ -34,7 +34,7 @@ test('the command palette finds a meeting and opens it', async ({ page }) => {
 
 test('the command palette can be dismissed and reached by keyboard', async ({ page }) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
 
   await page.keyboard.press('Control+k')
@@ -56,7 +56,7 @@ test('the command palette can be dismissed and reached by keyboard', async ({ pa
 
 test('the action items of every meeting are on one page', async ({ page }, testInfo) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
 
   if (testInfo.project.name.includes('mobile')) {

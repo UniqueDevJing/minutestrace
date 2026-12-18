@@ -96,7 +96,7 @@ test('the workspace stays inside the vitals budget', async ({ page }) => {
   })
 
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
 
   /* A real navigation, so the measurement belongs to the workspace and not

@@ -15,7 +15,7 @@ import { expect, test } from '@playwright/test'
 
 test('the interface changes language and keeps the choice', async ({ page }) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
   await expect(page.getByRole('heading', { name: /待核验的结论/ })).toBeVisible()
 
@@ -43,7 +43,7 @@ test('the interface changes language and keeps the choice', async ({ page }) => 
 
 test('no Chinese is left in the English interface', async ({ page }) => {
   await page.goto('./login')
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
   await page.getByRole('button', { name: '切换语言' }).click()
   await expect(page.getByRole('heading', { name: /Conclusions to verify/ })).toBeVisible()

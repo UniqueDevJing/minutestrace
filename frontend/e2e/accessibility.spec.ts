@@ -31,7 +31,7 @@ test.describe('accessibility', () => {
 
   test('dashboard has no violations', async ({ page }) => {
     await page.goto('./login')
-    await page.getByRole('button', { name: /进入工作区/ }).click()
+    await page.getByRole('button', { name: /登录|进入工作区/ }).click()
     await expect(page).toHaveURL(/minutestrace\/$/)
     await expect(page.getByRole('heading', { name: /待核验的结论/ })).toBeVisible()
     expect(await violations(page)).toEqual([])
@@ -39,7 +39,7 @@ test.describe('accessibility', () => {
 
   test('meeting list has no violations', async ({ page }) => {
     await page.goto('./login')
-    await page.getByRole('button', { name: /进入工作区/ }).click()
+    await page.getByRole('button', { name: /登录|进入工作区/ }).click()
     await expect(page).toHaveURL(/minutestrace\/$/)
     if ((test.info().project.name || '').includes('mobile')) {
       await page.getByRole('button', { name: '打开菜单' }).click()

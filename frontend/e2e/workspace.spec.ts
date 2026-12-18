@@ -7,7 +7,7 @@ test('login and evidence workspace are usable', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: /把会议里的决定/ })).toBeVisible()
   await expect(page.getByText('证据跳转', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('login.png'), fullPage: true })
-  await page.getByRole('button', { name: /进入工作区/ }).click()
+  await page.getByRole('button', { name: /登录|进入工作区/ }).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
   await expect(page.getByRole('heading', { name: /待核验的结论/ })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true })

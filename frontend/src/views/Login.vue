@@ -1,24 +1,28 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, LockKeyhole } from '@lucide/vue'
+import { Eye, EyeOff } from '@lucide/vue'
 import { api, session } from '../api'
 import { toast } from '../design/toast'
-
 import { translate } from '../design/i18n'
 
 const router = useRouter()
 const isDev = import.meta.env.DEV
 const username = ref(isDev ? 'demo' : '')
 const password = ref(isDev ? 'demo123456' : '')
+const showPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
 
 async function login() {
-  busy.value = true; error.value = ''
+  busy.value = true
+  error.value = ''
   try {
-    const result = await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: username.value, password: password.value }) })
-    /* The server set the auth cookie; only the profile is kept here. */
+    const result = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: username.value, password: password.value }),
+    })
+    /* The server sets the httpOnly auth cookie; only the profile is kept here. */
     session.user = result.user
     toast.success(translate('登录成功'), result.user?.display_name || '')
     router.push('/')
@@ -33,29 +37,75 @@ async function login() {
 
 <template>
   <main class="login-page">
-    <section class="login-story">
-      <RouterLink class="brand" to="/login"><span class="brand-mark"><i/><i/><i/><i/></span><span>MinutesTrace</span></RouterLink>
-      <div>
-        <div class="eyebrow">{{ $t('会议记录工作台') }}</div>
-        <h1>{{ $t('把会议里的决定，') }}<br>{{ $t('留给') }}<em>{{ $t('下一步。') }}</em></h1>
-        <p class="login-copy">{{ $t('MinutesTrace 把录音、转写、正式纪要和行动项放在同一个工作区。每条结论都能回到原始片段，最后由人确认。') }}</p>
-      </div>
-      <div class="proof-strip">
-        <div><strong>{{ $t('证据跳转') }}</strong><span>{{ $t('结论直达转写时间') }}</span></div>
-        <div><strong>{{ $t('复核提醒') }}</strong><span>{{ $t('发现缺项和无证据结论') }}</span></div>
-        <div><strong>{{ $t('人工确认') }}</strong><span>{{ $t('模型不覆盖正式纪要') }}</span></div>
-      </div>
-    </section>
-    <section class="login-panel">
-      <form class="login-panel-inner" @submit.prevent="login">
-        <div class="kicker">{{ $t('团队工作区') }}</div>
-        <h2>{{ $t('进入工作区') }}</h2>
-        <p>{{ $t('登录后查看会议资料、正式纪要和待跟进行动项。') }}</p>
+    <div class="login-aurora" aria-hidden="true">
+      <div class="login-orb login-orb-a" />
+      <div class="login-orb login-orb-b" />
+      <div class="login-orb login-orb-c" />
+      <svg class="login-wave" viewBox="0 0 1440 160" preserveAspectRatio="none" fill="none">
+        <path d="M0 80 Q 180 20, 360 80 T 720 80 T 1080 80 T 1440 80" stroke="url(#mtWaveGrad)" stroke-width="1.5" />
+        <path d="M0 85 Q 200 135, 400 85 T 800 85 T 1200 85 T 1440 85" stroke="url(#mtWaveGrad)" stroke-width="1" opacity="0.6" />
+        <defs>
+          <linearGradient id="mtWaveGrad" x1="0" y1="0" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="transparent" />
+            <stop offset="30%" stop-color="#266df0" />
+            <stop offset="70%" stop-color="#7c3aed" />
+            <stop offset="100%" stop-color="transparent" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+
+    <header class="login-topbar">
+      <RouterLink class="login-brand" to="/login">
+        <span class="login-brand-mark">M</span>
+        <span>MinutesTrace</span>
+      </RouterLink>
+    </header>
+
+    <section class="login-stage">
+      <form class="login-glass-card" @submit.prevent="login">
+        <h1 class="login-title">{{ $t('登录') }}</h1>
+
         <div v-if="error" class="notice error">{{ error }}</div>
-        <div class="field"><label for="username">{{ $t('账号') }}</label><input id="username" v-model="username" autocomplete="username" required></div>
-        <div class="field"><label for="password">{{ $t('密码') }}</label><input id="password" v-model="password" type="password" autocomplete="current-password" required minlength="8"></div>
-        <button type="submit" class="button primary" :disabled="busy"><LockKeyhole :size="17"/>{{  busy ? $t('正在验证…') : $t('进入工作区')  }}<ArrowRight :size="17"/></button>
-        <div v-if="isDev" class="demo-credentials"><span>{{ username }} / {{ password }}</span><span>{{ $t('仅开发环境演示账号') }}</span></div>
+
+        <div class="field">
+          <label for="username">{{ $t('账号') }}</label>
+          <input
+            id="username"
+            v-model="username"
+            autocomplete="username"
+            :placeholder="$t('账号')"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="password">{{ $t('密码') }}</label>
+          <div class="login-pw-wrap">
+            <input
+              id="password"
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              :placeholder="$t('密码')"
+              required
+              minlength="8"
+            />
+            <button
+              type="button"
+              class="login-pw-toggle"
+              :aria-label="$t('显示或隐藏密码')"
+              @click="showPassword = !showPassword"
+            >
+              <EyeOff v-if="showPassword" :size="16" />
+              <Eye v-else :size="16" />
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="button primary login-submit" :disabled="busy">
+          {{ busy ? $t('正在验证…') : $t('登录') }}
+        </button>
       </form>
     </section>
   </main>

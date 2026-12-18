@@ -9,7 +9,7 @@ test.beforeAll(() => { worker=spawn(pythonBin,['-m','app.worker'],{cwd:'../backe
 test.afterAll(() => worker?.kill())
 test('UI upload → independent worker → review → approval → export → action tracking',async({page})=>{
   await page.goto('./login')
-  await page.getByRole('button',{name:/进入工作区/}).click()
+  await page.getByRole('button',{name:/登录|进入工作区/}).click()
   await expect(page).toHaveURL(/minutestrace\/$/)
   await page.goto('./meetings?create=1')
   await page.getByPlaceholder('例如：版本发布评审').fill(`质检闭环-${Date.now()}`)
