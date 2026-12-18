@@ -19,8 +19,23 @@ const transcriptVersions = ref<any[]>([])
 const suggestions = ref<any[]>([])
 const editing = ref<number | null>(null)
 const draft = ref('')
+const segQuery = ref('')
+const mergeSource = ref('')
+const mergeTarget = ref('')
 const error = ref('')
 const suggesting = ref(false)
+
+const filteredSegments = computed(() => {
+  const q = segQuery.value.trim().toLowerCase()
+  if (!q) return segments.value
+  return segments.value.filter((item) =>
+    `${item.speaker_name || item.speaker_label || ''} ${item.text || ''}`.toLowerCase().includes(q),
+  )
+})
+
+const speakerLabels = computed(() =>
+  Array.from(new Set(segments.value.map((s) => s.speaker_label).filter(Boolean))),
+)
 
 const fmt = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`
 
@@ -86,6 +101,23 @@ async function rename(label: string, name: string) {
   }
 }
 
+async function mergeSpeakers() {
+  if (!mergeSource.value || !mergeTarget.value || mergeSource.value === mergeTarget.value) return
+  try {
+    await api(`/meetings/${id}/speakers/merge`, {
+      method: 'POST',
+      body: JSON.stringify({ source_label: mergeSource.value, target_label: mergeTarget.value }),
+    })
+    toast.success(translate('说话人已合并'), `${mergeSource.value} → ${mergeTarget.value}`)
+    mergeSource.value = ''
+    mergeTarget.value = ''
+    await load()
+  } catch (e: any) {
+    error.value = e.message
+    toast.error(translate('更新失败'), e.message)
+  }
+}
+
 /* Evidence links point at #segment-<id>.  With a windowed list the target
    row may not be rendered yet, so the index is resolved and the list is
    asked to scroll to it. */
@@ -124,10 +156,20 @@ onMounted(load)
 
     <div class="transcript-layout">
       <section class="card">
-        <div v-if="!segments.length" class="empty">{{ $t('还没有转写片段。请先上传资料并提交转写任务。') }}</div>
+        <div class="wb-pane-toolbar" style="margin-bottom:10px">
+          <input
+            v-model="segQuery"
+            type="search"
+            class="inline-cell-input"
+            :placeholder="$t('过滤逐字稿关键词或说话人…')"
+            :aria-label="$t('过滤逐字稿关键词或说话人…')"
+          />
+          <span class="kicker">{{ filteredSegments.length }} / {{ segments.length }}</span>
+        </div>
+        <div v-if="!filteredSegments.length" class="empty">{{ $t('还没有转写片段。请先上传资料并提交转写任务。') }}</div>
         <VirtualList
           v-else
-          :items="segments"
+          :items="filteredSegments"
           :item-height="78"
           :scroll-to-index="anchorIndex"
           height="min(72vh, 720px)"
@@ -166,6 +208,20 @@ onMounted(load)
               </span>
               <button class="button compact" :disabled="!item.suggested_name" @click="rename(item.speaker_label, item.suggested_name)">{{ $t('采用') }}</button>
             </label>
+          </div>
+          <div v-if="speakerLabels.length >= 2" class="wb-merge-box" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border);display:grid;gap:8px">
+            <div class="kicker">{{ $t('合并说话人') }}</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+              <select v-model="mergeSource" class="inline-cell-select" :aria-label="$t('源说话人')">
+                <option value="">{{ $t('源说话人') }}</option>
+                <option v-for="lbl in speakerLabels" :key="lbl" :value="lbl">{{ lbl }}</option>
+              </select>
+              <select v-model="mergeTarget" class="inline-cell-select" :aria-label="$t('目标说话人')">
+                <option value="">{{ $t('目标说话人') }}</option>
+                <option v-for="lbl in speakerLabels" :key="lbl" :value="lbl">{{ lbl }}</option>
+              </select>
+            </div>
+            <button class="button compact" :disabled="!mergeSource || !mergeTarget || mergeSource === mergeTarget" @click="mergeSpeakers">{{ $t('确认合并') }}</button>
           </div>
         </div>
       </aside>
