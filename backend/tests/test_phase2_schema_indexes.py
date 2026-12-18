@@ -493,6 +493,7 @@ def test_an_existing_installation_is_upgraded_in_place(tmp_path):
 
 def test_the_export_filters_answer_from_the_derived_columns(db_session, owner):
     """The export narrows by owner and by deadline without reading every row."""
+    from datetime import timedelta
     from app.application.read_models import action_item_export_rows
 
     starts_at = datetime(2026, 12, 16, 9, 0)
@@ -501,7 +502,7 @@ def test_the_export_filters_answer_from_the_derived_columns(db_session, owner):
     )
     mine = db_session.scalar(select(ActionItem).where(ActionItem.meeting_id == meeting.id))
     mine.owner_id = owner.id
-    mine.due_date = date(2026, 12, 18)
+    mine.due_date = date.today() + timedelta(days=2)
 
     overdue = ActionItem(
         meeting_id=meeting.id,
@@ -509,7 +510,7 @@ def test_the_export_filters_answer_from_the_derived_columns(db_session, owner):
         title="补齐历史遗留",
         owner_name="外部顾问",
         due_text="上周五",
-        due_date=date(2026, 12, 10),
+        due_date=date.today() - timedelta(days=5),
         needs_confirmation=False,
         status="open",
         evidence_json=json_dumps([segment.id]),
@@ -530,7 +531,7 @@ def test_the_export_filters_answer_from_the_derived_columns(db_session, owner):
     assert [row["title"] for row in week] == ["完成迁移校验"]
 
     # The export carries the resolved date next to the spoken phrase.
-    assert only_mine[0]["due_date"] == "2026-12-18"
+    assert only_mine[0]["due_date"] == mine.due_date.isoformat()
     assert only_mine[0]["due_text"] == "周五前"
 
 

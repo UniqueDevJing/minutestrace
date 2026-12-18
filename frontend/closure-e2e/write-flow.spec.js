@@ -1,7 +1,11 @@
 import { test, expect } from '@playwright/test'
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 let worker
-test.beforeAll(() => { worker=spawn('python',['-m','app.worker'],{cwd:'../backend',env:process.env,stdio:'ignore'}) })
+const venvWin = '../.venv/Scripts/python.exe'
+const venvNix = '../.venv/bin/python'
+const pythonBin = existsSync(venvWin) ? venvWin : (existsSync(venvNix) ? venvNix : 'python')
+test.beforeAll(() => { worker=spawn(pythonBin,['-m','app.worker'],{cwd:'../backend',env:process.env,stdio:'ignore'}) })
 test.afterAll(() => worker?.kill())
 test('UI upload → independent worker → review → approval → export → action tracking',async({page})=>{
   await page.goto('./login')
@@ -23,6 +27,7 @@ test('UI upload → independent worker → review → approval → export → ac
   await page.getByRole('button',{name:'启动智能复核',exact:false}).click()
   await expect(page.getByRole('button',{name:'批准修订',exact:false})).toBeVisible({timeout:30000})
   await page.getByRole('button',{name:'批准修订',exact:false}).click()
+  await page.getByRole('alertdialog').getByRole('button',{name:/确认|批准/}).click()
   await expect(page.getByText('已批准',{exact:true})).toBeVisible()
   await page.getByRole('button',{name:'返回纪要',exact:false}).click()
   const download=page.waitForEvent('download')

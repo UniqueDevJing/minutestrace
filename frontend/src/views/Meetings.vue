@@ -86,10 +86,26 @@ async function create() {
 let timer: number
 watch(query, () => {
   window.clearTimeout(timer)
-  page.value = 1
-  timer = window.setTimeout(load, 250)
+  timer = window.setTimeout(() => {
+    if (page.value !== 1) {
+      page.value = 1
+      return
+    }
+    void load()
+  }, 250)
 })
 watch(page, load)
+
+watch(() => route.query.create, (val) => {
+  if (val === '1') modal.value = true
+})
+watch(() => route.query.focus, async (val) => {
+  if (val === 'search') {
+    await nextTick()
+    searchInput.value?.focus()
+    searchInput.value?.select()
+  }
+})
 
 onMounted(async () => {
   await load()

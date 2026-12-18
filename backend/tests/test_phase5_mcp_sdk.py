@@ -148,7 +148,10 @@ def test_mcp_write_tools_enforce_visibility_approval_and_audit(client):
             content_json=json_dumps(
                 {
                     "summary": "讨论 MCP 上线",
-                    "topics": [],
+                    "summary_evidence_segment_ids": [seg.id],
+                    "topics": [
+                        {"title": "MCP 上线", "summary": "确认周五前上线", "evidence_segment_ids": [seg.id]}
+                    ],
                     "decisions": [{"text": "本周五前完成 MCP 上线", "evidence_segment_ids": [seg.id]}],
                     "action_items": [
                         {
