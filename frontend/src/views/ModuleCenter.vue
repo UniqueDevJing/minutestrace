@@ -51,6 +51,8 @@ const error = ref('')
 const modelItems = ref<any[]>([])
 const promptItems = ref<any[]>([])
 const orgItems = ref<any[]>([])
+const deadLetters = ref<any[]>([])
+const auditEntries = ref<any[]>([])
 const page = ref(1)
 const pages = ref(1)
 const total = ref(0)
@@ -191,6 +193,12 @@ async function load() {
         items.value = (result.jobs || [])
           .map((x: any) => ({ ...x, row_type: 'job' }))
           .concat((result.ai_calls || []).map((x: any) => ({ ...x, row_type: 'ai' })))
+        const [dlRes, auditRes] = await Promise.all([
+          api<any>('/meeting-center/dead-letters?limit=10').catch(() => ({ items: [] })),
+          api<any>('/audit?page=1&page_size=10').catch(() => ({ items: [] })),
+        ])
+        deadLetters.value = dlRes.items || []
+        auditEntries.value = auditRes.items || []
       }
     } else if (mode.value === 'models') {
       modelItems.value = (await api('/admin/models')).items || []
@@ -445,6 +453,32 @@ const fmtTime = (value?: string) => (value ? value.slice(0, 16).replace('T', ' '
         <template #cell-role="{ row }">{{ row.title || row.role || '—' }}</template>
         <template #cell-department="{ row }">{{ row.department_name || '—' }}</template>
       </DataTable>
+      <div v-if="mode === 'observability' && (deadLetters.length || auditEntries.length)" class="wb-gov-grid">
+        <div v-if="deadLetters.length" class="card">
+          <header class="card-header">
+            <h3>{{ $t('死信队列') }}</h3>
+            <span class="kicker">{{ deadLetters.length }}</span>
+          </header>
+          <ul class="wb-gov-list">
+            <li v-for="dl in deadLetters" :key="dl.id">
+              <strong>#{{ dl.id }} · {{ dl.kind }}</strong>
+              <small>{{ dl.error || '—' }}</small>
+            </li>
+          </ul>
+        </div>
+        <div v-if="auditEntries.length" class="card">
+          <header class="card-header">
+            <h3>{{ $t('安全审计日志') }}</h3>
+            <span class="kicker">{{ auditEntries.length }}</span>
+          </header>
+          <ul class="wb-gov-list">
+            <li v-for="au in auditEntries" :key="au.id">
+              <strong>{{ au.action }} · {{ au.target_type }}#{{ au.target_id }}</strong>
+              <small>{{ fmtTime(au.occurred_at) }} · {{ au.outcome }}</small>
+            </li>
+          </ul>
+        </div>
+      </div>
     </section>
 
     <section v-else-if="mode === 'models'" class="module-grid">
@@ -497,6 +531,32 @@ const fmtTime = (value?: string) => (value ? value.slice(0, 16).replace('T', ' '
           <StatusBadge :label="row.enabled ? $t('启用') : $t('停用')" :tone="row.enabled ? 'success' : 'danger'"/>
         </template>
       </DataTable>
+      <div v-if="mode === 'observability' && (deadLetters.length || auditEntries.length)" class="wb-gov-grid">
+        <div v-if="deadLetters.length" class="card">
+          <header class="card-header">
+            <h3>{{ $t('死信队列') }}</h3>
+            <span class="kicker">{{ deadLetters.length }}</span>
+          </header>
+          <ul class="wb-gov-list">
+            <li v-for="dl in deadLetters" :key="dl.id">
+              <strong>#{{ dl.id }} · {{ dl.kind }}</strong>
+              <small>{{ dl.error || '—' }}</small>
+            </li>
+          </ul>
+        </div>
+        <div v-if="auditEntries.length" class="card">
+          <header class="card-header">
+            <h3>{{ $t('安全审计日志') }}</h3>
+            <span class="kicker">{{ auditEntries.length }}</span>
+          </header>
+          <ul class="wb-gov-list">
+            <li v-for="au in auditEntries" :key="au.id">
+              <strong>{{ au.action }} · {{ au.target_type }}#{{ au.target_id }}</strong>
+              <small>{{ fmtTime(au.occurred_at) }} · {{ au.outcome }}</small>
+            </li>
+          </ul>
+        </div>
+      </div>
     </section>
   </section>
 </template>

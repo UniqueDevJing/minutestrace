@@ -232,6 +232,9 @@ function openPending(row: any) {
           <div>
             <strong>{{ row.decision_text }}</strong>
             <small>{{ $t('{p0} 的结论已被《{p1}》更新', { p0: row.decided_on, p1: row.replacement_meeting_title }) }}</small>
+            <div v-if="row.replacement_text" class="wb-lineage-diff">
+              <span class="wb-diff-new">→ {{ row.replacement_text }}</span>
+            </div>
           </div>
           <span class="decision-date">{{ row.superseded_on }}</span>
           <ArrowUpRight :size="16"/>
